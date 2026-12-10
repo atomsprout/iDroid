@@ -246,21 +246,22 @@ var launchdDisabledLabels = []string{
 
 // Daemons an earlier prune disabled that apps turned out to need: disableDaemons takes them
 // out of disabled.plist again on roots that have them there.
-//   com.apple.videocodecd: VideoToolbox's decompression sessions. Without it mediaplaybackd
-//   crashes at its first video (FigXPCRemoteClientCreateSecondaryConnection on the missing
-//   com.apple.coremedia.videocodecd.decompressionsession.xpc) and launchd restarts it every
-//   10 s, so an app playing a video through AVPlayer waits on it: Sneaky Sasquatch's two intro
-//   videos kept the screen black for about 25 s.
-//   com.apple.nanoregistryd, com.apple.nanoregistrylaunchd: NanoRegistry. On the first boot of
-//   a Data volume profiled sets TCC overrides while SpringBoard waits for its migration, and
-//   tccd asks NanoRegistry for the paired devices: with the daemon gone tccd never answers,
-//   and the boot stays on the Apple logo (issue #43).
-//   com.apple.dasd: the Duet activity scheduler. PosterBoard makes its poster store (and with it
-//   the Home Screen's wallpaper) in a task dasd runs: without it a new Data volume has no
-//   wallpaper, ever.
-//   com.apple.assistantd: Siri's daemon. Without it the Spotlight app is told again and again
-//   that dictation's availability changed, and asks again each time: a processor kept busy
-//   for as long as iOS runs.
+//
+//	com.apple.videocodecd: VideoToolbox's decompression sessions. Without it mediaplaybackd
+//	crashes at its first video (FigXPCRemoteClientCreateSecondaryConnection on the missing
+//	com.apple.coremedia.videocodecd.decompressionsession.xpc) and launchd restarts it every
+//	10 s, so an app playing a video through AVPlayer waits on it: Sneaky Sasquatch's two intro
+//	videos kept the screen black for about 25 s.
+//	com.apple.nanoregistryd, com.apple.nanoregistrylaunchd: NanoRegistry. On the first boot of
+//	a Data volume profiled sets TCC overrides while SpringBoard waits for its migration, and
+//	tccd asks NanoRegistry for the paired devices: with the daemon gone tccd never answers,
+//	and the boot stays on the Apple logo (issue #43).
+//	com.apple.dasd: the Duet activity scheduler. PosterBoard makes its poster store (and with it
+//	the Home Screen's wallpaper) in a task dasd runs: without it a new Data volume has no
+//	wallpaper, ever.
+//	com.apple.assistantd: Siri's daemon. Without it the Spotlight app is told again and again
+//	that dictation's availability changed, and asks again each time: a processor kept busy
+//	for as long as iOS runs.
 var launchdReenabledLabels = []string{
 	"com.apple.videocodecd",
 	"com.apple.nanoregistryd",
@@ -290,46 +291,46 @@ var launchdDisabledAppExtensions = []string{
 // RunAtLoad/KeepAlive/LaunchEvents preserved). Includes hardware-adjacent daemons whose
 // clients spin-loop or stall backboardd if disabled or deferred.
 var launchdCoreKeepLabels = map[string]bool{
-	"com.apple.SpringBoard":                      true,
-	"com.apple.backboardd":                       true,
-	"com.apple.runningboardd":                    true,
-	"com.apple.logd":                             true,
-	"com.apple.UserEventAgent-System":            true,
-	"com.apple.containermanagerd":                true,
-	"com.apple.configd":                          true,
-	"com.apple.distnoted.xpc.daemon":             true,
-	"com.apple.fseventsd":                        true,
-	"com.apple.mobile.keybagd":                   true,
-	"com.apple.mobile.usermanagerd":              true,
-	"com.apple.MobileFileIntegrity":              true,
-	"com.apple.powerd":                           true,
-	"com.apple.powerexceptionsd":                 true,
-	"com.apple.timed":                            true,
-	"com.apple.syslogd":                          true,
-	"com.apple.securityd":                        true,
-	"com.apple.tccd":                             true,
-	"com.apple.trustd":                           true,
-	"com.apple.notifyd":                          true,
-	"com.apple.cfprefsd.xpc.daemon.system":       true,
-	"com.apple.lsd":                              true,
-	"com.apple.mDNSResponder.reloaded":           true,
-	"com.apple.audiomxd":                         true,
-	"com.apple.iconservices.iconservicesagent":   true,
-	"com.apple.pluginkit.pkd":                    true,
-	"com.apple.fonts.fontservicesd":              true,
-	"com.apple.filesystems.apfs_iosd":            true,
-	"com.apple.ClarityBoard":                     true,
-	"com.apple.checkerboard":                     true,
-	"com.apple.devicerecoveryassistant":          true,
-	"com.apple.dhcp6d":                           true,
-	"com.apple.sntpd":                            true,
-	"com.apple.bluetoothd":                       true,
-	"com.apple.wifid":                            true,
-	"com.apple.WirelessRadioManager":             true,
-	"com.apple.PerfPowerServices":                true,
-	"com.apple.seld":                             true,
-	"com.apple.aonsensed":                        true,
-	"dev.idroid.installd":                        true,
+	"com.apple.SpringBoard":                    true,
+	"com.apple.backboardd":                     true,
+	"com.apple.runningboardd":                  true,
+	"com.apple.logd":                           true,
+	"com.apple.UserEventAgent-System":          true,
+	"com.apple.containermanagerd":              true,
+	"com.apple.configd":                        true,
+	"com.apple.distnoted.xpc.daemon":           true,
+	"com.apple.fseventsd":                      true,
+	"com.apple.mobile.keybagd":                 true,
+	"com.apple.mobile.usermanagerd":            true,
+	"com.apple.MobileFileIntegrity":            true,
+	"com.apple.powerd":                         true,
+	"com.apple.powerexceptionsd":               true,
+	"com.apple.timed":                          true,
+	"com.apple.syslogd":                        true,
+	"com.apple.securityd":                      true,
+	"com.apple.tccd":                           true,
+	"com.apple.trustd":                         true,
+	"com.apple.notifyd":                        true,
+	"com.apple.cfprefsd.xpc.daemon.system":     true,
+	"com.apple.lsd":                            true,
+	"com.apple.mDNSResponder.reloaded":         true,
+	"com.apple.audiomxd":                       true,
+	"com.apple.iconservices.iconservicesagent": true,
+	"com.apple.pluginkit.pkd":                  true,
+	"com.apple.fonts.fontservicesd":            true,
+	"com.apple.filesystems.apfs_iosd":          true,
+	"com.apple.ClarityBoard":                   true,
+	"com.apple.checkerboard":                   true,
+	"com.apple.devicerecoveryassistant":        true,
+	"com.apple.dhcp6d":                         true,
+	"com.apple.sntpd":                          true,
+	"com.apple.bluetoothd":                     true,
+	"com.apple.wifid":                          true,
+	"com.apple.WirelessRadioManager":           true,
+	"com.apple.PerfPowerServices":              true,
+	"com.apple.seld":                           true,
+	"com.apple.aonsensed":                      true,
+	"dev.idroid.installd":                      true,
 }
 
 // pruneLaunchdCache rewrites /System/Library/xpc/launchd.plist (the firmware's sole job
@@ -376,7 +377,7 @@ func pruneLaunchdCache(root string) error {
 		return fmt.Errorf("unmarshal launchd.plist: %w", err)
 	}
 
-	pruneLaunchdDoc(doc)
+	pruneLaunchdDocFor(doc, isWatch(root))
 
 	out, err := plist.Marshal(doc, plist.BinaryFormat)
 	if err != nil {
@@ -393,10 +394,55 @@ func pruneLaunchdCache(root string) error {
 	return os.WriteFile(stampPath, []byte(launchdPruneVersion), 0o644)
 }
 
-func pruneLaunchdDoc(doc map[string]any) {
+// On a watch the system application is Carousel, and the daemons that keep a phone in
+// touch with its watch are the watch's own: they stay.
+var watchKeepLabels = map[string]bool{
+	"com.apple.Carousel": true,
+}
+var watchOwnLabels = map[string]bool{
+	"com.apple.nanoprefsyncd.2":            true,
+	"com.apple.wcd":                        true,
+	"com.apple.pairedsyncd":                true,
+	"com.apple.bulletindistributord":       true,
+	"com.apple.nanophone":                  true,
+	"com.apple.companioninferenceserviced": true,
+	"com.apple.nanotimekitcompaniond":      true,
+	"com.apple.watchpresenced":             true,
+}
+
+// isWatch says whether the root's firmware is watchOS (SystemVersion.plist's ProductName).
+func isWatch(root string) bool {
+	b, err := os.ReadFile(filepath.Join(root, "System/Library/CoreServices/SystemVersion.plist"))
+	if err != nil {
+		return false
+	}
+	var sv struct{ ProductName string }
+	if _, err := plist.Unmarshal(b, &sv); err != nil {
+		return false
+	}
+	return sv.ProductName == "Watch OS"
+}
+
+// disabledLabels are the labels disabled on the root's kind of device.
+func disabledLabels(watch bool) []string {
+	if !watch {
+		return launchdDisabledLabels
+	}
+	var out []string
+	for _, l := range launchdDisabledLabels {
+		if !watchOwnLabels[l] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func pruneLaunchdDoc(doc map[string]any) { pruneLaunchdDocFor(doc, false) }
+
+func pruneLaunchdDocFor(doc map[string]any, watch bool) {
 	if lds, ok := doc["LaunchDaemons"].(map[string]any); ok {
-		disabled := make(map[string]bool, len(launchdDisabledLabels))
-		for _, l := range launchdDisabledLabels {
+		disabled := map[string]bool{}
+		for _, l := range disabledLabels(watch) {
 			disabled[l] = true
 		}
 		for key, rawJob := range lds {
@@ -405,7 +451,7 @@ func pruneLaunchdDoc(doc map[string]any) {
 				continue
 			}
 			label, _ := job["Label"].(string)
-			if launchdCoreKeepLabels[label] {
+			if launchdCoreKeepLabels[label] || (watch && watchKeepLabels[label]) {
 				continue
 			}
 			if disabled[label] {
@@ -445,6 +491,9 @@ func installerJob() map[string]any {
 // missing or differ (`fwprep data`, and `fwprep job`, which the app runs before a boot when
 // the cache lacks them: pruneLaunchdCache makes the cache again from the firmware's).
 func ensureOwnJobs(root string) error {
+	if isWatch(root) {
+		return nil // iDroid's daemons are built for the phone's system
+	}
 	cachePath := filepath.Join(root, "System/Library/xpc/launchd.plist")
 	raw, err := os.ReadFile(cachePath)
 	if os.IsNotExist(err) {

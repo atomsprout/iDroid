@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "identity.h"
 #include "iokit.h"
 
 #include <sys/mman.h>
@@ -60,8 +61,10 @@ constexpr int32_t kIOReturnNoMemory = static_cast<int32_t>(0xe00002bd);
 constexpr int32_t kIOReturnNoSpace = static_cast<int32_t>(0xe00002db);
 constexpr uint32_t kWrappedKeyMagic = 0x574b4449;  // 'IDKW': AppleKeyStore wrapped keys
 
-// The built-in panel the framebuffer service reports (iPhone14,7).
-constexpr uint32_t kPanelWidth = 1170, kPanelHeight = 2532, kPanelPpi = 460;
+// The built-in panel the framebuffer service reports: the root's device's (identity.h).
+#define kPanelWidth (identity::get().panel_width)
+#define kPanelHeight (identity::get().panel_height)
+#define kPanelPpi (identity::get().panel_ppi)
 bool g_panel_on = true;  // as iBoot leaves it, showing the logo
 
 // ---- values (OSObject trees) ---------------------------------------------------------------
@@ -1290,7 +1293,7 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   // A contact that begins at the rim of the sensor is a finger coming in over the edge
   // of the glass; the sensor says so, and edge swipes (Home, Control Center, back) are
   // only recognized for touches that began that way. 2 mm of the panel count as the rim.
-  constexpr float kRimX = 2.0f / 25.4f * kPanelPpi / kPanelWidth, kRimY = 2.0f / 25.4f * kPanelPpi / kPanelHeight;
+  const float kRimX = 2.0f / 25.4f * kPanelPpi / kPanelWidth, kRimY = 2.0f / 25.4f * kPanelPpi / kPanelHeight;
   // The sensor keeps saying so for every report of that contact, to its lift: UIKit's edge pan
   // recognizers read the flag from each sample, and one that needs some travel before it
   // begins (the Home gesture from the bottom edge) fails on moves without it.
@@ -1951,7 +1954,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           inband_out = static_cast<uint32_t>(so.size());
         }
       } else if (cls == "IOMobileFramebufferShim") {
-        // The panel of iPhone14,7: 1170 x 2532 at 460 ppi. Everything else answers
+        // The panel (iPhone14,7's is 1170 x 2532 at 460 ppi). Everything else answers
         // success with zeros.
         if (selector == 8 && scalar_out >= 2) {  // GetDisplaySize
           oscal[0] = kPanelWidth;

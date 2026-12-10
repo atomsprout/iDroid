@@ -47,6 +47,13 @@ struct WrMap {
 };
 
 char g_cache_dir[256];
+
+// The cache's main file as the guest names it: in g_cache_dir, wherever that is.
+const char* cache_guest_path() {
+  static char p[320];
+  snprintf(p, sizeof p, "%s/dyld_shared_cache_arm64e", g_cache_dir);
+  return p;
+}
 char g_wr_files[kMaxWrFiles][path::kMax];
 int g_nwr_files = 0;
 WrMap g_wr_maps[kMaxWrMaps];
@@ -165,16 +172,17 @@ void make_dynamic_region(const char* guest_dir) {
   uint32_t objid[2] = {static_cast<uint32_t>(g_cache.ino), static_cast<uint32_t>(g_cache.ino >> 32)};
   memcpy(p + 16, fsid, 8);
   memcpy(p + 24, objid, 8);
+  // The OS cryptex's path is empty where the cache is on the System volume (watchOS).
+  static const char kCryptex[] = "/System/Cryptexes/OS";
+  bool cryptex = strncmp(guest_dir, kCryptex, sizeof kCryptex - 1) == 0;
   uint32_t cryptex_off = 80;
   memcpy(p + 32, &cryptex_off, 4);
-  strcpy(reinterpret_cast<char*>(p + cryptex_off), "/System/Cryptexes/OS");
+  strcpy(reinterpret_cast<char*>(p + cryptex_off), cryptex ? kCryptex : "");
   uint32_t cache_off = 256;
   memcpy(p + 36, &cache_off, 4);
-  strcpy(reinterpret_cast<char*>(p + cache_off),
-         "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
+  strcpy(reinterpret_cast<char*>(p + cache_off), cache_guest_path());
   mprotect(p, len, PROT_READ);
-  register_file(g_cache.dev, g_cache.ino, "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
-  (void)guest_dir;
+  register_file(g_cache.dev, g_cache.ino, cache_guest_path());
 }
 
 // Where there is a GPU, the window server composites with Metal as it does on a phone:
@@ -427,6 +435,20 @@ const char* known_path(uint64_t dev, uint64_t ino) {
   return nullptr;
 }
 
+const char* shared_cache_dir() {
+  // iOS keeps the cache in the OS cryptex; watchOS has none and keeps it on the System volume.
+  static const char* const kDirs[] = {"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld",
+                                      "/System/Library/Caches/com.apple.dyld"};
+  static const char* found = nullptr;
+  if (found) return found;
+  for (const char* d : kDirs) {
+    char guest[path::kMax], host[path::kMax];
+    snprintf(guest, sizeof guest, "%s/dyld_shared_cache_arm64e", d);
+    if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
+  }
+  return found = kDirs[0];
+}
+
 void map_shared_cache(const char* guest_dir) {
   g_nknown = 0;
   g_cache = SharedCache{};
@@ -498,8 +520,7 @@ void reset_and_map_shared_cache(const char* guest_dir) {
   if (g_cache_ready && !vm::ro_cache_dirty() && strcmp(guest_dir, g_cache_dir) == 0) {
     vm::reset_keeping(g_ro_ranges, g_nro_ranges);
     g_nknown = 0;
-    register_file(g_cache.dev, g_cache.ino,
-                  "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
+    register_file(g_cache.dev, g_cache.ino, cache_guest_path());
     for (int f = 0; f < g_nwr_files; ++f) {
       int fd = open(g_wr_files[f], O_RDONLY | O_CLOEXEC);
       if (fd < 0) fatal("open %s: %s", g_wr_files[f], strerror(errno));

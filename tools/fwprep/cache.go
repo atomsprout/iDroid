@@ -334,9 +334,40 @@ func installName(b []byte, cmds [][3]uint64) string {
 	return ""
 }
 
+// The same two patches for the QuartzCore of watchOS 27.2 (24S118, Watch7,1).
+var watchCodePatches = []codePatch{
+	{0x183ACA964, []uint32{0xD503237F}, []uint32{branch(0x183ACA964, 0x183DB7730)}},
+	{0x183E08B14, nil, []uint32{0xD2800000, 0xD65F03C0}},
+}
+
+// The patches of the caches that have their own, by the UUID in the main file's header;
+// every other cache gets codePatches, which fail on a cache they were not made for.
+var patchesByCache = map[string][]codePatch{
+	"5d2c3c24243038ad87c8de1e45cab89c": watchCodePatches,
+}
+
+// selectCodePatches chooses the patches for the cache in dir, for the calls that follow.
+func selectCodePatches(dir string) {
+	activePatches = codePatches
+	f, err := os.Open(filepath.Join(dir, "dyld_shared_cache_arm64e"))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	uuid := make([]byte, 16)
+	if _, err := f.ReadAt(uuid, 0x58); err != nil {
+		return
+	}
+	if p, ok := patchesByCache[fmt.Sprintf("%x", uuid)]; ok {
+		activePatches = p
+	}
+}
+
+var activePatches = codePatches
+
 func applyCodePatches(b []byte) (int, error) {
 	done := 0
-	for _, p := range codePatches {
+	for _, p := range activePatches {
 		for _, m := range plainMappings(b) {
 			if p.addr < m.addr || p.addr >= m.addr+m.size {
 				continue
@@ -405,6 +436,7 @@ func hostHWCap(bit uint64) bool {
 // prepareCache prepares the cache files in dir in place and deletes what the device has no
 // use for (the symbols, the atlas).
 func prepareCache(dir string, o Options, progress func(done, total int)) error {
+	selectCodePatches(dir)
 	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
 	if err != nil {
 		return err
@@ -498,6 +530,7 @@ func mapFile(path string, fn func(b []byte) error) error {
 
 // patchCache makes the code patches alone, in a prepared cache: for a patch added since.
 func patchCache(dir string) error {
+	selectCodePatches(dir)
 	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
 	if err != nil {
 		return err

@@ -233,6 +233,19 @@ var added = map[string][]kv{
 	},
 }
 
+// What differs on a watch (Watch7,1: S9, board 8): the chip, and a panel at @2x. Set by
+// buildRegistry for the tree it is given; empty for the phone's.
+var watchFills = map[string][]byte{
+	"chip-id":                 u32(0x8310),
+	"board-id":                u32(0x08),
+	"regulatory-model-number": []byte("A2978\x00"),
+}
+var watchAdded = map[string][]kv{
+	"chosen": {{"display-scale", vData(u32(2))}},
+}
+var deviceFills map[string][]byte
+var deviceAdded map[string][]kv
+
 // Nodes left out: hardware whose absence the system handles (xART: no gigalocker, no SEP
 // object storage).
 var removed = map[string]bool{"xART": true}
@@ -254,7 +267,9 @@ func dtToNodes(n *dtNode, id *ids) *regNode {
 	var props vDict
 	for _, p := range n.props {
 		if p.placeholder {
-			if f, ok := fills[p.name]; ok {
+			if f, ok := deviceFills[p.name]; ok {
+				props.set(p.name, vData(f))
+			} else if f, ok := fills[p.name]; ok {
 				props.set(p.name, vData(f))
 			}
 			continue
@@ -266,6 +281,9 @@ func dtToNodes(n *dtNode, id *ids) *regNode {
 		name = cstr(v)
 	}
 	for _, e := range added[name] {
+		props.set(e.k, e.v)
+	}
+	for _, e := range deviceAdded[name] {
 		props.set(e.k, e.v)
 	}
 	r := &regNode{name: name, class: "IOService", chain: []string{"IOService", "IORegistryEntry", "OSObject"},
@@ -306,6 +324,10 @@ func volumeUUID(bsd string) string {
 
 func buildRegistry(dt *dtNode) *regNode {
 	id := &ids{0x100000100}
+	deviceFills, deviceAdded = nil, nil
+	if m, _ := dt.prop("model"); strings.HasPrefix(cstr(m), "Watch") {
+		deviceFills, deviceAdded = watchFills, watchAdded
+	}
 	tree := dtToNodes(dt, id)
 	// Only services the kernel implements (or that are harmless when present) are published:
 	// a published service sends its clients down the hardware path.
@@ -446,11 +468,20 @@ func buildRegistry(dt *dtNode) *regNode {
 			props: vDict{{"IOClass", vStr("IOMobileFramebufferShim")}, {"IOProviderClass", vStr("AppleARMIODevice")},
 				{"IOUserClientClass", vStr("IOMobileFramebufferUserClient")}, {"IOMFBDisplayExternal", vBool(false)}}})
 	}
-	platform := &regNode{name: "D27AP", class: "AppleARMPE",
+	// The platform expert is named after the board and carries the device tree root's model
+	// and compatible; a tree without them is taken for the phone's.
+	model, compatible, board := []byte("iPhone14,7\x00"), []byte("D27AP\x00iPhone14,7\x00AppleARM\x00"), "D27AP"
+	if m, ok := dt.prop("model"); ok && len(m) > 1 {
+		model = m
+	}
+	if c, ok := dt.prop("compatible"); ok && len(c) > 1 {
+		compatible, board = c, cstr(c)
+	}
+	platform := &regNode{name: board, class: "AppleARMPE",
 		chain: []string{"AppleARMPE", "IOPlatformExpert", "IOService", "IORegistryEntry", "OSObject"}, planes: 1, id: id.take(),
 		props: vDict{{"IOPlatformSerialNumber", vStr("F2LXJ0NN0D27")},
 			{"IOPlatformUUID", vStr("6B0E3C9A-1D27-4F2A-9C11-D27A00000001")},
-			{"model", vData("iPhone14,7\x00")}, {"compatible", vData("D27AP\x00iPhone14,7\x00AppleARM\x00")},
+			{"model", vData(model)}, {"compatible", vData(compatible)},
 			{"IOPolledInterface", vStr("")}},
 		children: services}
 	return &regNode{name: "Root", class: "IORegistryEntry", chain: []string{"IORegistryEntry", "OSObject"}, planes: 3,
@@ -643,6 +674,9 @@ func writeRegistry(dir string, dt *dtNode, keepTree []byte) error {
 		if err := writeRegistryFile(filepath.Join(dir, registryTree), keepTree); err != nil {
 			return err
 		}
+	}
+	if err := writeIdentity(dir, dt); err != nil {
+		return err
 	}
 	return writeRegistryAndStamp(dir, nodeValue(buildRegistry(dt)))
 }
