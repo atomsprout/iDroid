@@ -51,7 +51,19 @@ final class Kernel {
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
-        cmd.addAll(Gpu.start(c, home));  // hardware rendering, where the GPU's host starts
+        java.util.List<String> gpu = Gpu.start(c, home);  // hardware rendering, where the GPU's host starts
+        cmd.addAll(gpu);
+        if (gpu.isEmpty()) {
+            // Drawn on the CPU, Core Animation's layers that are rendered asynchronously
+            // (CA::OGL::AsynchronousNode) race with the frame that takes their surface: going
+            // Home from an app, backboardd aborts ("found != slist->end ()", push_surface,
+            // ogl-context.cpp) and SpringBoard starts again. It shows where the phone is fast
+            // enough, such as a Pixel 6 whose shared cache has no PAC instructions left to
+            // trap; a busy phone hides it. Those layers are rendered with their frame instead.
+            // ikernel.args follows, and a later --guest-env of the same name replaces this one.
+            cmd.add("--guest-env");
+            cmd.add("CA_DISABLE_ASYNCHRONOUS=1");
+        }
         cmd.addAll(lines(new File(home, "ikernel.args")));
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
