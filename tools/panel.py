@@ -13,10 +13,13 @@
   tools/panel.py rec swipe ... save DIR 5  # every 5th frame presented during the actions
   tools/panel.py listen out.wav [seconds]  # the speaker (the audio link, port 27043), for 5 s
 
+IDROID_PANEL_PORT names another port than 27042 (a second system's panel link).
+
 Several commands can follow each other: `swipe ... shot after.png` (a shot after an
 action waits a moment for the screen to settle). `listen` stands alone: the speaker has
 its own socket (`adb forward tcp:27043 tcp:27043`), served once the audio server is up.
 """
+import os
 import socket
 import struct
 import sys
@@ -149,7 +152,7 @@ def main(argv):
     if argv[:1] == ["listen"] and len(argv) >= 2:
         listen(argv[1], float(argv[2]) if len(argv) > 2 else 5)
         return
-    s = socket.create_connection(("127.0.0.1", 27042))
+    s = socket.create_connection(("127.0.0.1", int(os.environ.get("IDROID_PANEL_PORT", "27042"))))
     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     frames = Frames(s)
     frames.start()

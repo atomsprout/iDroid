@@ -410,6 +410,12 @@ var watchOwnLabels = map[string]bool{
 	"com.apple.watchpresenced":             true,
 }
 
+// Disabled on a watch only: healthlited asserts the Mach timebase is the Apple chips' 125/3,
+// and here the guest reads the host's counter, whose rate is the host's.
+var watchDisabledLabels = []string{
+	"com.apple.healthlited",
+}
+
 // isWatch says whether the root's firmware is watchOS (SystemVersion.plist's ProductName).
 func isWatch(root string) bool {
 	b, err := os.ReadFile(filepath.Join(root, "System/Library/CoreServices/SystemVersion.plist"))
@@ -434,7 +440,7 @@ func disabledLabels(watch bool) []string {
 			out = append(out, l)
 		}
 	}
-	return out
+	return append(out, watchDisabledLabels...)
 }
 
 func pruneLaunchdDoc(doc map[string]any) { pruneLaunchdDocFor(doc, false) }
