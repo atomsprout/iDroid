@@ -114,7 +114,8 @@ final class Gpu {
         return Collections.emptyList();
     }
 
-    enum Probe { YES, NO_HOST, REFUSED }
+    /** APPS: for the apps alone, the window server compositing on the CPU (the second pass of `start`). */
+    enum Probe { YES, APPS, NO_HOST, REFUSED }
 
     /**
      * Can this device's GPU draw for iOS? The host is started as a boot starts it (without
@@ -130,20 +131,23 @@ final class Gpu {
         new File(dir, "tmp").mkdirs();
         log.delete();
         try {
+            boolean watch = Device.current(c) == Device.WATCH;
+            boolean stuck = false;
+            for (int pass = 0; pass < (watch ? 2 : 1) && !stuck; pass++)
             for (boolean turnip : drivers(c, null)) {
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
                 cmd.addAll(driver(c, turnip));
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
-                Process p = launch(cmd, dir, log, false);
+                Process p = launch(cmd, dir, log, pass == 1);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 boolean ended = end(p);
                 if (up) {
                     remember(c, home, turnip);
-                    return Probe.YES;
+                    return pass == 1 ? Probe.APPS : Probe.YES;
                 }
-                if (!ended) break;
+                if (!ended) { stuck = true; break; }
             }
             Log.w(TAG, "the GPU's host did not start (files/gpu-probe.log)");
         } catch (IOException | InterruptedException e) {
