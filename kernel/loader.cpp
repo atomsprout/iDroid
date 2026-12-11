@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "loader.h"
+#include "identity.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -207,6 +208,19 @@ void restore_metal_compositor() {
   for (const Word& w : kWords)
     if (*reinterpret_cast<uint32_t*>(w.addr) != w.original && !vm::write_code(w.addr, &w.original, 4))
       fatal("cache code at %#llx: %s", (unsigned long long)w.addr, strerror(errno));
+}
+
+// The watch's face gallery, which fwprep leaves empty for a watch without a Metal device
+// (watchCodePatches in tools/fwprep/cache.go: the block that loads a bundle's gallery faces
+// returns at once), loads again where there is a GPU: the block's first instruction back, in
+// this process's copy of the page. Another cache has neither word there and is left alone.
+void restore_face_gallery() {
+  constexpr uint64_t kBlock = 0x1C3C03CFC;
+  constexpr uint32_t kRet = 0xD65F03C0, kPacibsp = 0xD503237F;
+  if (!vm::range_in_guest(kBlock, 4)) return;
+  if (*reinterpret_cast<uint32_t*>(kBlock) != kRet) return;
+  if (!vm::write_code(kBlock, &kPacibsp, 4))
+    fatal("cache code at %#llx: %s", (unsigned long long)kBlock, strerror(errno));
 }
 
 constexpr uint32_t kSvcInsn = 0xD4001001u;           // svc #0x80
@@ -473,7 +487,9 @@ void map_shared_cache(const char* guest_dir) {
     map_cache_file(p, false);
   }
   closedir(d);
-  if (gpu::present()) restore_metal_compositor();
+  if (gpu::present()) {
+    if (identity::phone()) restore_metal_compositor(); else restore_face_gallery();
+  }
   patch_shared_cache_fast_svc();
   make_dynamic_region(guest_dir);
   if (g_cache.dynamic_offset && g_cache.dynamic_size) {

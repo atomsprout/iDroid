@@ -338,6 +338,14 @@ func installName(b []byte, cmds [][3]uint64) string {
 var watchCodePatches = []codePatch{
 	{0x183ACA964, []uint32{0xD503237F}, []uint32{branch(0x183ACA964, 0x183DB7730)}},
 	{0x183E08B14, nil, []uint32{0xD2800000, 0xD65F03C0}},
+	// NanoTimeKit: without a Metal device every face is unavailable (NTKFaceStyleIsAvailable
+	// asks NTKGPUIsEnabled first), and the face gallery's loading is not written for that: a
+	// bundle's default face is nil, an array is made of its options, and ClockFace ends on
+	// the exception, again at each start, a few seconds apart, so the face flickers. The block
+	// that loads one bundle's gallery faces (-[NTKFacesBundleArrayGalleryCollection
+	// loadFaces]'s) returns at once: the gallery is empty where no face could be added
+	// anyway. (Where the GPU's host runs, ikernel undoes this at load: kernel/loader.cpp.)
+	{0x1C3C03CFC, []uint32{0xD503237F}, []uint32{0xD65F03C0}},
 }
 
 // The patches of the caches that have their own, by the UUID in the main file's header;
