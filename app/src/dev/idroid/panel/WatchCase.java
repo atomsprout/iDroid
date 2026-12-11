@@ -74,8 +74,8 @@ final class WatchCase extends View {
     /** A volume key's push of the crown, pixels a second of a panel drawn 1:1: one press, and the most while held. */
     private static final float KEY_SPEED = 130f, KEY_SPEED_MOST = 900f;
     private static final long TWO_TAPS_MS = 320;
-    /** The bands: fluoroelastomer in four colours. */
-    private static final int[] BANDS = {0xFF232733, 0xFFE4DDCD, 0xFF2D5C9C, 0xFFE2632B};
+    /** The bands' colours, the dark ones first: midnight (the first worn), black, navy, forest, plum, starlight, orange. */
+    private static final int[] BANDS = {0xFF20242E, 0xFF19191B, 0xFF21355A, 0xFF2E3B30, 0xFF4A2632, 0xFFE4DDCD, 0xFFE2632B};
 
     private final PanelView panel;
     private final Supplier<PanelLink> link;
@@ -234,8 +234,10 @@ final class WatchCase extends View {
 
     /** `rgb` as bright as `by` says (1: as it is), opaque. */
     private static int lit(int rgb, float by) {
-        int r = Math.min(255, Math.round((rgb >> 16 & 255) * by)), g = Math.min(255, Math.round((rgb >> 8 & 255) * by)),
-                b = Math.min(255, Math.round((rgb & 255) * by));
+        // A little of the light itself over the colour, so that a dark band has its form too.
+        float sheen = Math.max(0, by - 0.9f) * 46;
+        int r = Math.min(255, Math.round((rgb >> 16 & 255) * by + sheen)), g = Math.min(255, Math.round((rgb >> 8 & 255) * by + sheen)),
+                b = Math.min(255, Math.round((rgb & 255) * by + sheen));
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
