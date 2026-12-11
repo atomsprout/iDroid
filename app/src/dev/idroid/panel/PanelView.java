@@ -41,13 +41,20 @@ import java.nio.ByteBuffer;
 final class PanelView extends SurfaceView implements SurfaceHolder.Callback, PanelLink.Listener {
     /** The panel's shape until the first frame says otherwise (iPhone14,7). */
     private volatile int requestedHz;
-    private static final float DEFAULT_ASPECT = 1170f / 2532f;
+    private final float defaultAspect;
+    /** A watch: its panel does not fill the screen, and its corners are round. */
+    private final boolean watch;
+    private static final float WATCH_FILL = 0.82f, WATCH_CORNER = 0.2f;
+    private final android.graphics.Path outline = new android.graphics.Path();  // guarded by lock
     private static final int MAX_FINGERS = 5;
     private static final long SPLASH_AFTER_MS = 300, SPLASH_FADE_MS = 500;
     /** How wide the robot is, of the panel. */
     private static final float SPLASH_WIDTH = 0.22f;
     /** How long iOS may take to say it is ready, once there (the first boot of a Data volume takes minutes). */
     private static final long READY_AT_LATEST_MS = 120_000;
+    /** A watch's system has nothing of ours in it to say so: it is taken to be up this long after it is there. */
+    private static final long WATCH_READY_MS = 45_000;
+    private final long readyAtLatest;
     /**
      * After iOS's word: frames that stop for QUIET_MS have taken the Apple logo away; ones that
      * keep coming have after MOVING_MS; with none at all it is gone NO_FRAMES_MS after the word.
@@ -68,6 +75,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final RectF screen = new RectF();
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] pointerOfFinger = new int[MAX_FINGERS];
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
@@ -86,8 +94,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     PanelView(Context context) {
         super(context);
+        Device device = Device.current(context);
+        defaultAspect = device.aspect;
+        watch = device == Device.WATCH;
+        readyAtLatest = watch ? WATCH_READY_MS : READY_AT_LATEST_MS;
         getHolder().addCallback(this);
         textPaint.setColor(Color.LTGRAY);
+        rimPaint.setStyle(Paint.Style.STROKE);
+        rimPaint.setColor(0xFF3A3A3C);
         textPaint.setTextAlign(Paint.Align.CENTER);
         java.util.Arrays.fill(pointerOfFinger, -1);
     }
@@ -135,14 +149,16 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** The panel's rectangle: as large as fits, in the middle. */
     private void layoutScreen(int width, int height) {
-        float aspect = DEFAULT_ASPECT;
+        float aspect = defaultAspect;
         synchronized (lock) {
             if (frame != null) aspect = (float) frame.getWidth() / frame.getHeight();
         }
-        float w = Math.min(width, height * aspect), h = w / aspect;
+        float w = Math.min(width, height * aspect) * (watch ? WATCH_FILL : 1), h = w / aspect;
         float left = (width - w) / 2, top = (height - h) / 2;
         synchronized (lock) {
             screen.set(left, top, left + w, top + h);
+            outline.rewind();
+            if (watch) outline.addRoundRect(screen, w * WATCH_CORNER, w * WATCH_CORNER, android.graphics.Path.Direction.CW);
         }
         placeLayer();
     }
@@ -171,7 +187,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             try {
                 c.drawColor(Color.BLACK);
                 c.save();
-                c.clipRect(screen);
+                if (watch) c.clipPath(outline); else c.clipRect(screen);
                 long now = SystemClock.uptimeMillis();
                 float shown = iosShown(now);
                 // The frames the link brings are under the animation, which fades off them; the
@@ -179,6 +195,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 if (frame != null && panelOn && shown > 0) c.drawBitmap(frame, null, screen, bitmapPaint);
                 if (splashStart != 0) drawSplash(c, splashTime(now), frame != null ? 1 - shown : 1);
                 c.restore();
+                if (watch) {  // the watch's rim: its panel is black on black otherwise
+                    rimPaint.setStrokeWidth(screen.width() * 0.012f);
+                    c.drawPath(outline, rimPaint);
+                }
             } finally {
                 getHolder().unlockCanvasAndPost(c);
             }
@@ -238,7 +258,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
-        return connected && (ready || now - connectedAt >= READY_AT_LATEST_MS);
+        return connected && (ready || now - connectedAt >= readyAtLatest);
     }
 
     /** iosShown without moving anything on. Holds lock. */
@@ -331,7 +351,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             connectedAt = now;
             if (wasUp) downSince = now;
         }
-        if (isConnected) postDelayed(() -> { draw(); keepMoving(); }, READY_AT_LATEST_MS);
+        if (isConnected) postDelayed(() -> { draw(); keepMoving(); }, readyAtLatest);
         if (!isConnected) java.util.Arrays.fill(pointerOfFinger, -1);
         draw();
         post(this::keepMoving);

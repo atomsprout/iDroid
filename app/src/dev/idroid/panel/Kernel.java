@@ -26,8 +26,9 @@ final class Kernel {
 
     private Kernel() { }
 
+    /** The directory of the device the app is now (Device): files/ for the phone. */
     static File home(Context c) {
-        return c.getFilesDir();
+        return Device.current(c).home(c);
     }
 
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
@@ -51,7 +52,9 @@ final class Kernel {
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
-        cmd.addAll(Gpu.start(c, home));  // hardware rendering, where the GPU's host starts
+        // Hardware rendering, where the GPU's host starts. The watch's system draws on the CPU:
+        // the Metal bundle is built for iOS.
+        if (Device.current(c) == Device.PHONE) cmd.addAll(Gpu.start(c, home));
         cmd.addAll(lines(new File(home, "ikernel.args")));
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);

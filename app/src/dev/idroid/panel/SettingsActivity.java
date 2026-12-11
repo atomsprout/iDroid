@@ -140,6 +140,12 @@ public final class SettingsActivity extends Activity {
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
         if (checking) updateDetail.setText(R.string.update_checking);
+        g = group(getString(R.string.settings_device));
+        for (Device d : Device.values()) {
+            boolean now = d == Device.current(this);
+            String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
+            row(g, d.name, detail, v -> { if (!now) switchTo(d); });
+        }
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
@@ -147,6 +153,36 @@ public final class SettingsActivity extends Activity {
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
+    }
+
+    /**
+     * Makes the app the other device: the one that runs is powered off, and the app opens
+     * again as the other, at the guide's firmware step if that one has none yet. Not while a
+     * firmware is downloaded or installed: that is the current device's.
+     */
+    private void switchTo(Device d) {
+        if (DownloadService.running()) {
+            android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.settings_device_switch, d.name))
+                .setMessage(getString(R.string.settings_device_switch_detail, Device.current(this).name))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    final android.content.Context app = getApplicationContext();
+                    new Thread(() -> {
+                        Kernel.shutdown();
+                        Device.select(app, d);
+                        runOnUiThread(() -> {
+                            startActivity(new android.content.Intent(app, MainActivity.class)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                            finish();
+                        });
+                    }, "switch device").start();
+                })
+                .show();
     }
 
     private void about() {

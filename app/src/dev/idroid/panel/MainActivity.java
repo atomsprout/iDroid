@@ -13,7 +13,7 @@ import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedDispatcher;
 
 /**
- * The iPhone that runs on this device: boots it (Kernel) and shows its screen, on the whole
+ * The iPhone (or the Apple Watch: Device) that runs on this device: boots it (Kernel) and shows its screen, on the whole
  * of this one's, with its sound. The Android volume keys are the phone's volume keys; there
  * is no side button (iOS is set not to lock: tools/fwprep/data.go).
  */
@@ -22,6 +22,52 @@ public final class MainActivity extends Activity {
     private AudioLink sound;
     private PanelView panel;
     private HomeReady homeReady;
+    private boolean watch;
+
+    /**
+     * The watch's two buttons, under its panel: the Digital Crown (pressed; it does not turn)
+     * and the side button. The Android volume keys are the same two.
+     */
+    private android.view.View withWatchButtons(PanelView panel) {
+        android.widget.FrameLayout all = new android.widget.FrameLayout(this);
+        all.addView(panel);
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setGravity(android.view.Gravity.CENTER);
+        float d = getResources().getDisplayMetrics().density;
+        int[][] buttons = {{R.string.watch_crown, PanelLink.USAGE_HOME}, {R.string.watch_side, PanelLink.USAGE_POWER}};
+        for (int[] b : buttons) {
+            final int usage = b[1];
+            android.widget.TextView t = new android.widget.TextView(this);
+            t.setText(b[0]);
+            t.setTextSize(15);
+            t.setTextColor(0xFFF5F5F7);
+            t.setGravity(android.view.Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xFF1C1C1E);
+            bg.setCornerRadius(24 * d);
+            t.setBackground(bg);
+            t.setPadding((int) (22 * d), (int) (13 * d), (int) (22 * d), (int) (13 * d));
+            t.setOnTouchListener((v, e) -> {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) { link.key(usage, true); v.setAlpha(0.6f); }
+                else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    link.key(usage, false);
+                    v.setAlpha(1f);
+                }
+                return true;
+            });
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = lp.rightMargin = (int) (10 * d);
+            row.addView(t, lp);
+        }
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM);
+        lp.bottomMargin = (int) (56 * d);
+        all.addView(row, lp);
+        return all;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,8 +89,10 @@ public final class MainActivity extends Activity {
         panel = new PanelView(this);
         link = new PanelLink(panel);
         panel.setLink(link);
-        homeReady = new HomeReady(this, panel);
-        setContentView(panel);
+        watch = Device.current(this) == Device.WATCH;
+        // The watch's system has no daemon of ours to say its face is up (PanelView waits instead).
+        if (!watch) homeReady = new HomeReady(this, panel);
+        if (watch) setContentView(withWatchButtons(panel)); else setContentView(panel);
         if (android.os.Build.VERSION.SDK_INT >= 34) followBackGestures();
         else if (android.os.Build.VERSION.SDK_INT >= 33) takeBack();
         if (savedInstanceState == null) Installer.handle(this, getIntent());  // IPA files (InstallActivity)
@@ -119,8 +167,8 @@ public final class MainActivity extends Activity {
         }
         int usage;
         switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_VOLUME_UP: usage = PanelLink.USAGE_VOLUME_UP; break;
-            case KeyEvent.KEYCODE_VOLUME_DOWN: usage = PanelLink.USAGE_VOLUME_DOWN; break;
+            case KeyEvent.KEYCODE_VOLUME_UP: usage = watch ? PanelLink.USAGE_HOME : PanelLink.USAGE_VOLUME_UP; break;
+            case KeyEvent.KEYCODE_VOLUME_DOWN: usage = watch ? PanelLink.USAGE_POWER : PanelLink.USAGE_VOLUME_DOWN; break;
             default: return super.dispatchKeyEvent(e);
         }
         if (e.getRepeatCount() == 0 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP))
@@ -146,9 +194,10 @@ public final class MainActivity extends Activity {
         new Thread(() -> {  // (it looks for a running system over the network first)
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             Kernel.State state = Kernel.boot(app);
-            homeReady.start();  // after the boot: a new one has removed what the last said
+            if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
             if (state == Kernel.State.FAILED)
-                panel.setStatus(app.getString(R.string.status_failed), app.getString(R.string.status_failed_detail));
+                panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                        app.getString(R.string.status_failed_detail));
             else if (first)
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
         }, "boot").start();
@@ -161,7 +210,7 @@ public final class MainActivity extends Activity {
     protected void onStop() {
         sound.stop();
         link.stop();
-        homeReady.stop();
+        if (homeReady != null) homeReady.stop();
         link = new PanelLink(panel);
         panel.setLink(link);
         super.onStop();
