@@ -132,6 +132,9 @@
     <string name="settings_device_current">running now</string>
     <string name="settings_device_switch">Switch to %1$s?</string>
     <string name="settings_device_switch_detail">%1$s is powered off; what is on it stays. A device without firmware yet downloads its own first.</string>
+    <string name="settings_watch_charger">Watch on its charger</string>
+    <string name="settings_watch_charger_on">On: it charges with this phone, and shows Nightstand mode when left alone</string>
+    <string name="settings_watch_charger_off">Off: on the wrist, running on its battery</string>
     <string name="settings_device_busy">A firmware is being downloaded or installed. Pause it or let it finish first.</string>
     <string name="settings_feedback">Report a problem</string>
     <string name="settings_feedback_detail">On GitHub, with this device\'s details filled in</string>

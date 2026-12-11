@@ -79,7 +79,12 @@ from the firmware, not from a switch:
 - **Carousel, not SpringBoard**, is kept in the job cache; setup (pairing with a phone) is
   skipped with the firmware's own `ForceNoBuddy`.
 
-The watch draws on the CPU only, and its faces need Metal: ClockFace shows a fallback face.
+The watch's faces need Metal (without a device NanoTimeKit shows a fallback face): the watch
+draws through the GPU's host as the phone does, where the host takes the phone's GPU, with the
+Metal bundle linked once more for watchOS (`scripts/build-gpu.sh`, `gpu/bundle/compat/watch`);
+on the CPU elsewhere. It is told it runs on its battery (a watch that charges shows Nightstand
+mode when left alone) unless Settings says it is on its charger.
+
 In the app, `Device` names the two devices; the watch's root, firmware and logs are under
 `files/watch/`, the phone's where they always were, and the settings switch between them
 (one runs at a time). The watch's panel is drawn a whole number of times its

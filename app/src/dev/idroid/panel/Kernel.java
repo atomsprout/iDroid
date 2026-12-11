@@ -52,10 +52,9 @@ final class Kernel {
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
-        // Hardware rendering, where the GPU's host starts. The watch's system draws on the CPU:
-        // the Metal bundle is built for iOS.
+        // Hardware rendering, where the GPU's host starts.
         boolean phone = Device.current(c) == Device.PHONE;
-        java.util.List<String> gpu = phone ? Gpu.start(c, home) : new java.util.ArrayList<>();
+        java.util.List<String> gpu = Gpu.start(c, home);
         cmd.addAll(gpu);
         if (phone && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=
