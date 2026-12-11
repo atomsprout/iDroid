@@ -30,10 +30,11 @@ import java.util.function.Supplier;
  * button is down for as long as a finger is on it. This device's volume keys turn the crown
  * too (spin).
  *
- * The watch is a thing in space: a finger moved over the dark around it turns it, up to
- * TURN_MOST and TILT_MOST degrees, and two taps there set it straight again. It has a depth
- * then (the case's side, in layers from its back to its front), and the panel is drawn and
- * touched through the same view of it (PanelView.pose). A band goes through the case, bent
+ * The watch is a thing in space: a finger moved over the dark around it turns it, all the
+ * way around (its back has the sensor's glass) and up to TILT_MOST degrees up or down, and
+ * two taps there set it straight again. It has a depth then (the case's side, in layers
+ * from the far side to the near one), and the panel is drawn and touched through the same
+ * view of it (PanelView.pose). A band goes through the case, bent
  * away behind it; one button at the bottom takes it off and puts it back, and the one beside
  * it changes its colour. All of it is drawn here, from nothing but shapes.
  */
@@ -50,19 +51,21 @@ final class WatchCase extends View {
     /** Of the panel's width: how deep the case is, and how wide the band where it meets the case and at its end. */
     private static final float DEPTH = 0.24f, BAND_WIDE = 0.86f, BAND_NARROW = 0.74f;
     /** The eye's distance, in panel heights; degrees the watch turns to a side, and up or down, at most. */
-    private static final float EYE = 3.4f, TURN_MOST = 42f, TILT_MOST = 26f;
+    private static final float EYE = 3.4f, TILT_MOST = 55f;
     /** Degrees for a pixel a finger moves, of a panel drawn 1:1. */
-    private static final float DEGREES_PER_PIXEL = 0.09f;
+    private static final float DEGREES_PER_PIXEL = 0.2f;
     /** The band: its bend's radius in panel heights, how far around it goes (degrees), and in how many pieces along and across. */
     private static final float BAND_RADIUS = 1.5f, BAND_ARC = 72f;
     private static final int BAND_ALONG = 24, BAND_ACROSS = 12;
     /** The band's mesh: two triangles a piece, the farthest pieces first. */
-    private static final short[] MESH_ORDER = meshOrder();
+    private static final short[] MESH_ORDER = meshOrder(false), MESH_ORDER_BEHIND = meshOrder(true);
 
-    private static short[] meshOrder() {
+    /** `behind`: for the watch seen from its back, where the band's ends are the nearest. */
+    private static short[] meshOrder(boolean behind) {
         short[] order = new short[BAND_ALONG * BAND_ACROSS * 6];
         int n = 0, columns = BAND_ACROSS + 1;
-        for (int i = BAND_ALONG - 1; i >= 0; i--) {
+        for (int j = BAND_ALONG - 1; j >= 0; j--) {
+            int i = behind ? BAND_ALONG - 1 - j : j;
             for (int k = 0; k < BAND_ACROSS; k++) {
                 short a = (short) (i * columns + k), b = (short) (a + 1), c = (short) (a + columns), d = (short) (c + 1);
                 order[n++] = a; order[n++] = b; order[n++] = c;
@@ -202,15 +205,25 @@ final class WatchCase extends View {
         float depth = screen.width() * DEPTH;
         plane(-depth / 2, face);
         plane(0, middle);
-        face.invert(faceBack);
+        if (!face.invert(faceBack)) faceBack.reset();  // edge on
         screenShape.transform(face, glass);
-        panel.pose(straight() ? null : face);
+        panel.pose(straight() ? null : face, !frontSeen());
         postInvalidateOnAnimation();
     }
 
-    /** Turned to `yaw` and `pitch`, within what it turns. */
+    /** Whether the eye sees the watch's front (its panel): not its back, nor its edge alone. */
+    private boolean frontSeen() {
+        return Math.cos(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) > 0.03;
+    }
+
+    private boolean backSeen() {
+        return Math.cos(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) < -0.03;
+    }
+
+    /** Turned to `yaw` (all the way around) and `pitch`, within what it tilts. */
     private void turnTo(float yaw, float pitch) {
-        this.yaw = Math.max(-TURN_MOST, Math.min(TURN_MOST, yaw));
+        yaw %= 360;
+        this.yaw = yaw > 180 ? yaw - 360 : yaw <= -180 ? yaw + 360 : yaw;
         this.pitch = Math.max(-TILT_MOST, Math.min(TILT_MOST, pitch));
         see();
     }
@@ -265,7 +278,8 @@ final class WatchCase extends View {
                 double nx1 = nz * Math.sin(a), nz1 = nz * Math.cos(a);
                 double ny2 = ny * Math.cos(b) - nz1 * Math.sin(b), nz2 = ny * Math.sin(b) + nz1 * Math.cos(b);
                 double facing = -(nx1 * 0.35 + ny2 * 0.45 + nz2 * 0.82);
-                float light = nz2 > 0 ? 0.42f : 0.62f + 0.5f * (float) Math.max(0, facing);
+                // Its inner side, where that is what the eye sees, is in the watch's own shade.
+                float light = nz2 > 0 ? 0.5f + 0.2f * (float) Math.max(0, -facing) : 0.62f + 0.5f * (float) Math.max(0, facing);
                 for (int k = 0; k < columns; k++) {
                     float u = -1 + 2f * k / BAND_ACROSS, sheen = (u + 0.38f) / 0.3f;
                     float across = 1 - 0.36f * u * u * u * u - 0.05f * u + 0.1f * (float) Math.exp(-sheen * sheen);
@@ -275,8 +289,9 @@ final class WatchCase extends View {
                     meshColours[i * columns + k] = lit(base, light * across);
                 }
             }
+            short[] order = backSeen() ? MESH_ORDER_BEHIND : MESH_ORDER;
             c.drawVertices(Canvas.VertexMode.TRIANGLES, mesh.length, mesh, 0, null, 0, meshColours, 0,
-                    MESH_ORDER, 0, MESH_ORDER.length, fill);
+                    order, 0, order.length, fill);
         }
         fill.setStyle(Paint.Style.FILL_AND_STROKE);
         fill.setStrokeWidth(1f);  // the pieces meet under it
@@ -345,6 +360,37 @@ final class WatchCase extends View {
             fill.setColor(lit(base, 0.3f));
             c.drawPath(piece, fill);
         }
+    }
+
+    /** The watch's back: the case's plate, and in its middle the round dark glass over the sensors. */
+    private void back(Canvas c) {
+        float w = screen.width(), outer = w * (PanelView.WATCH_CORNER + BEZEL), x = body.centerX(), y = body.centerY();
+        plane(w * DEPTH / 2, layer);
+        c.save();
+        c.concat(layer);
+        fill.setShader(new LinearGradient(body.right, body.top, body.left, body.bottom,
+                new int[] {0xFF3C3C40, 0xFF26262A, 0xFF18181A}, null, Shader.TileMode.CLAMP));
+        c.drawRoundRect(body, outer, outer, fill);
+        fill.setShader(null);
+        line.setColor(0xFF55555A);
+        line.setStrokeWidth(Math.max(1f, w * 0.004f));
+        c.drawRoundRect(body, outer, outer, line);
+        fill.setColor(0xFF0C0C0E);
+        c.drawCircle(x, y, w * 0.37f, fill);
+        line.setColor(0xFF3A3A3F);
+        line.setStrokeWidth(Math.max(1f, w * 0.012f));
+        c.drawCircle(x, y, w * 0.37f, line);
+        line.setColor(0xFF232327);
+        line.setStrokeWidth(Math.max(1f, w * 0.006f));
+        c.drawCircle(x, y, w * 0.2f, line);
+        for (int n = 0; n < 4; n++) {
+            double around = Math.PI / 4 + n * Math.PI / 2;
+            fill.setColor(n % 2 == 0 ? 0xFF1C2A22 : 0xFF2B1C1C);
+            c.drawCircle(x + (float) (w * 0.2f * Math.cos(around)), y + (float) (w * 0.2f * Math.sin(around)), w * 0.045f, fill);
+        }
+        fill.setColor(0xFF15151A);
+        c.drawCircle(x, y, w * 0.07f, fill);
+        c.restore();
     }
 
     /** The crown and the side button, on the case's right side, in the plane of the middle of its depth. */
@@ -423,19 +469,22 @@ final class WatchCase extends View {
     protected void onDraw(Canvas c) {
         if (screen.isEmpty()) return;
         float w = screen.width(), depth = w * DEPTH, outer = w * (PanelView.WATCH_CORNER + BEZEL);
+        boolean front = frontSeen(), back = backSeen();
         c.save();
-        c.clipOutPath(glass);  // the panel shows through the case, as it is seen
-        if (band) {
+        if (front) c.clipOutPath(glass);  // the panel shows through the case, as it is seen
+        // The band goes behind the watch: under the case seen from the front, over it from the back.
+        if (band && !back) {
             band(c, true);
             band(c, false);
         }
-        boolean rightNear = yaw > 0;
+        boolean rightNear = Math.sin(Math.toRadians(yaw)) > 0;
         if (!rightNear) side(c);
-        // The case's side: its outline from the back to the front, lighter as it comes nearer.
+        // The case's side: its outline from the far side to the near one, lighter as it comes nearer.
         if (!straight()) {
             int layers = 14;
             for (int k = 0; k < layers; k++) {
-                plane(depth / 2 - depth * k / layers, layer);
+                float z = depth / 2 - depth * k / layers;
+                plane(back ? -z : z, layer);
                 c.save();
                 c.concat(layer);
                 fill.setColor(lit(0x2C2C30, 0.55f + 0.75f * k / layers));
@@ -445,6 +494,17 @@ final class WatchCase extends View {
         }
         if (rightNear) side(c);
         c.restore();
+        if (back) {
+            back(c);
+            if (band) {
+                band(c, true);
+                band(c, false);
+            }
+        }
+        if (!front) {
+            buttons(c);
+            return;
+        }
 
         // The case's front: brushed metal, lighter at the top left.
         c.save();
@@ -581,7 +641,7 @@ final class WatchCase extends View {
         faceBack.mapPoints(at, 0, at, 0, 1);  // where that is on the watch, seen from the front
         if (crownTouch.contains(at[0], at[1])) return 1;
         if (buttonTouch.contains(at[0], at[1])) return 2;
-        return body.contains(at[0], at[1]) ? 0 : 3;
+        return frontSeen() && body.contains(at[0], at[1]) ? 0 : 3;
     }
 
     /**

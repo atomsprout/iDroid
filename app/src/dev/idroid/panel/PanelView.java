@@ -65,7 +65,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * touch comes back through its inverse. Guarded by lock; `posed` false: seen from the front.
      */
     private final android.graphics.Matrix pose = new android.graphics.Matrix(), poseBack = new android.graphics.Matrix();
-    private boolean posed;
+    private boolean posed, away;  // away: its back is to the eye, and nothing of it shows
     private static final int MAX_FINGERS = 5;
     /** How near the top or bottom edge, in mm of this screen's glass, a finger comes down to be taken for one coming in over it. */
     private static final float RIM_MM = 5f;
@@ -255,11 +255,16 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (told != null) post(told);
     }
 
-    /** How the panel is seen (null: from the front), as WatchCase sees its case. */
-    void pose(android.graphics.Matrix m) {
+    /**
+     * How the panel is seen (null: from the front), as WatchCase sees its case; `away` where
+     * the watch has its back to the eye (or its edge): nothing of the panel shows then, and
+     * no touch reaches it.
+     */
+    void pose(android.graphics.Matrix m, boolean away) {
         synchronized (lock) {
             posed = m != null && m.invert(poseBack);
             if (posed) pose.set(m);
+            this.away = away || (m != null && !posed);
         }
         draw();
     }
@@ -311,7 +316,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 c.drawColor(Color.BLACK);
                 c.save();
                 if (posed) c.concat(pose);
-                if (watch) c.clipPath(outline); else c.clipRect(screen);
+                if (away) c.clipRect(0, 0, 0, 0);
+                else if (watch) c.clipPath(outline); else c.clipRect(screen);
                 long now = SystemClock.uptimeMillis();
                 float shown = iosShown(now);
                 // The frames the link brings are under the animation, which fades off them; the
@@ -647,6 +653,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     public boolean onTouchEvent(MotionEvent e) {
         android.graphics.Matrix back = null;
         synchronized (lock) {
+            if (away) return true;
             if (posed) back = new android.graphics.Matrix(poseBack);
         }
         if (back == null) return touch(e);
