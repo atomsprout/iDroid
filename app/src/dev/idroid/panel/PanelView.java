@@ -60,6 +60,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private volatile float pixelScale;  // this screen's pixels for one of the panel's
     private Runnable onLayout;
     private final android.graphics.Path outline = new android.graphics.Path();  // guarded by lock
+    /**
+     * A watch seen from an angle (WatchCase turns it): the picture is drawn through this, and a
+     * touch comes back through its inverse. Guarded by lock; `posed` false: seen from the front.
+     */
+    private final android.graphics.Matrix pose = new android.graphics.Matrix(), poseBack = new android.graphics.Matrix();
+    private boolean posed;
     private static final int MAX_FINGERS = 5;
     /** How near the top or bottom edge, in mm of this screen's glass, a finger comes down to be taken for one coming in over it. */
     private static final float RIM_MM = 5f;
@@ -249,6 +255,23 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (told != null) post(told);
     }
 
+    /** How the panel is seen (null: from the front), as WatchCase sees its case. */
+    void pose(android.graphics.Matrix m) {
+        synchronized (lock) {
+            posed = m != null && m.invert(poseBack);
+            if (posed) pose.set(m);
+        }
+        draw();
+    }
+
+    /**
+     * Whether the panel can be seen from an angle: what the link brings is drawn here and can;
+     * the GPU's layer is the system's, which lays it flat.
+     */
+    boolean canPose() {
+        return DisplayLink.frames() == 0;
+    }
+
     /** The panel's rectangle in this view, and how many of this screen's pixels one of its own is. */
     void screen(RectF out) {
         synchronized (lock) { out.set(screen); }
@@ -287,6 +310,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             try {
                 c.drawColor(Color.BLACK);
                 c.save();
+                if (posed) c.concat(pose);
                 if (watch) c.clipPath(outline); else c.clipRect(screen);
                 long now = SystemClock.uptimeMillis();
                 float shown = iosShown(now);
@@ -621,6 +645,21 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        android.graphics.Matrix back = null;
+        synchronized (lock) {
+            if (posed) back = new android.graphics.Matrix(poseBack);
+        }
+        if (back == null) return touch(e);
+        MotionEvent on = MotionEvent.obtain(e);  // where the finger is on the panel as it is turned
+        on.transform(back);
+        try {
+            return touch(on);
+        } finally {
+            on.recycle();
+        }
+    }
+
+    private boolean touch(MotionEvent e) {
         if (link == null) return false;
         int action = e.getActionMasked();
         synchronized (lock) {

@@ -37,10 +37,12 @@ public final class MainActivity extends Activity {
     private boolean watch;
 
     /** The watch's case around its panel, with the Digital Crown and the side button (WatchCase). */
+    private WatchCase watchCase;
+
     private android.view.View withWatchCase(PanelView panel) {
         android.widget.FrameLayout all = new android.widget.FrameLayout(this);
         all.addView(panel);
-        all.addView(new WatchCase(this, panel, () -> link));
+        all.addView(watchCase = new WatchCase(this, panel, () -> link));
         return all;
     }
 
@@ -150,9 +152,16 @@ public final class MainActivity extends Activity {
         }
         int usage;
         switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_VOLUME_UP: usage = watch ? PanelLink.USAGE_HOME : PanelLink.USAGE_VOLUME_UP; break;
-            case KeyEvent.KEYCODE_VOLUME_DOWN: usage = watch ? PanelLink.USAGE_POWER : PanelLink.USAGE_VOLUME_DOWN; break;
+            case KeyEvent.KEYCODE_VOLUME_UP: usage = PanelLink.USAGE_VOLUME_UP; break;
+            case KeyEvent.KEYCODE_VOLUME_DOWN: usage = PanelLink.USAGE_VOLUME_DOWN; break;
             default: return super.dispatchKeyEvent(e);
+        }
+        // A watch has no volume keys: this device's turn its Digital Crown, one way each, and
+        // go on turning it while held (the crown is pressed, and the side button, on the case).
+        if (watch) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && watchCase != null)
+                watchCase.spin(e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP, e.getRepeatCount());
+            return true;
         }
         if (e.getRepeatCount() == 0 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP))
             link.key(usage, e.getAction() == KeyEvent.ACTION_DOWN);
