@@ -478,6 +478,15 @@ func saveAppsRestore(dir string) error {
 	return writeFileAtomic(path, []byte(out))
 }
 
+// saveRestoreFiles writes both files for the cache in dir, after its patches were made: a
+// fresh preparation and a later run of the patches alone leave the same two.
+func saveRestoreFiles(dir string) error {
+	if err := saveReplaced(dir); err != nil {
+		return err
+	}
+	return saveAppsRestore(dir)
+}
+
 var activePatches = codePatches
 
 func applyCodePatches(b []byte) (int, error) {
@@ -605,7 +614,7 @@ func prepareCache(dir string, o Options, progress func(done, total int)) error {
 	if failure != nil {
 		return failure
 	}
-	return saveReplaced(dir)
+	return saveRestoreFiles(dir)
 }
 
 func prepareCacheFile(path string, o Options) error {
@@ -672,10 +681,7 @@ func patchCache(dir string) error {
 			return fmt.Errorf("%s: %w", filepath.Base(p), err)
 		}
 	}
-	if err := saveReplaced(dir); err != nil {
-		return err
-	}
-	return saveAppsRestore(dir)
+	return saveRestoreFiles(dir)
 }
 
 // A watch's root prepared by an older fwprep gets the code patches added since, before a
