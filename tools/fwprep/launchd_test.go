@@ -349,3 +349,38 @@ func TestReplacedWordsAreKeptBesideTheCache(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// The second file has the replaced words that are not the window server's, for a GPU that
+// draws for the apps alone; a cache without a list of its own, or without the first file,
+// gets none.
+func TestTheAppsRestoreFileLeavesOutTheWindowServer(t *testing.T) {
+	dir := t.TempDir()
+	read := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, appsRestoreFile))
+		return string(b)
+	}
+	if err := saveAppsRestore(dir); err != nil || read() != "" {
+		t.Fatalf("without the first file: %v, %q", err, read())
+	}
+	const uuid = "uuid 5d2c3c24243038ad87c8de1e45cab89c\n"
+	all := uuid + "183aca964 00000001\n183e08b14 00000002\n183e08b18 00000003\n1c3c03cfc 00000004\n"
+	if err := os.WriteFile(filepath.Join(dir, restoreFile), []byte(all), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveAppsRestore(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(), uuid+"1c3c03cfc 00000004\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, restoreFile), []byte("uuid aa\n1000 00000011\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveAppsRestore(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, appsRestoreFile)); err == nil {
+		t.Fatal("a cache without a list of its own got the second file")
+	}
+}

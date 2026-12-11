@@ -566,7 +566,7 @@ index 066945f6a9e8d94b8bf63a2e3608f190c9acba74..b2b179eaa2bcff018fbca5111c4e7eb9
          if let Some(zeros) = zeros.filter(|_| !copies.is_empty()) {
              device.cmd_copy_buffer(command, zeros, buffer, &copies);
 diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
-index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b080fe3c7e 100644
+index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..aae72a03e8d0f325c741aeb289c90051c27c5486 100644
 --- a/crates/metal2vulkan-runtime/src/floor.rs
 +++ b/crates/metal2vulkan-runtime/src/floor.rs
 @@ -31,10 +31,17 @@ pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::portability_enume
@@ -697,10 +697,32 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
  ];
  
  /// The feature of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): enabled where the
-@@ -815,6 +829,34 @@ pub(crate) const FILL_MODES: &[Feature] = &[feature!(core.fill_mode_non_solid =>
+@@ -815,6 +829,56 @@ pub(crate) const FILL_MODES: &[Feature] = &[feature!(core.fill_mode_non_solid =>
  /// without it (`Feature::AlphaToOne`). No answer chooses a second form.
  pub(crate) const ALPHA_TO_ONE: &[Feature] = &[feature!(core.alpha_to_one => AlphaToOne)];
  
++/// The small floor: what a host asks for (`M2V_SMALL_FLOOR` set in its environment) whose
++/// guest is a small system, a watch's, which draws with far less of Metal than a phone's. It
++/// takes a device the floor refuses for two things alone, as ARM's Mali-G78 is:
++/// `shaderOutputLayer` unreported ([`SMALL_WITHOUT`]: left off there, and a function that
++/// writes `Layer` is then refused by the translator), and compute workgroups of
++/// [`SMALL_WORKGROUP`] threads, not Metal's 1024 (the translator caps a kernel's threadgroup by
++/// the device's limit, and a dispatch of more is refused). A phone's system needs more of such
++/// a device than these (it blends into `R32Float`, which the G78 does not), so the floor
++/// itself stays where it is: [`REQUIRED`] and the limits are what they were.
++pub(crate) fn small() -> bool {
++    static SMALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *SMALL.get_or_init(|| std::env::var_os("M2V_SMALL_FLOOR").is_some())
++}
++
++/// A compute workgroup's threads, in all and along each of the first two axes, under the
++/// small floor ([`small`]).
++pub(crate) const SMALL_WORKGROUP: u32 = 512;
++
++/// The one feature of [`REQUIRED`] that the small floor ([`small`]) does without, by its
++/// Vulkan name: enabled where the device reports it, as ever.
++pub(crate) const SMALL_WITHOUT: &str = "shaderOutputLayer";
++
 +/// The feature device creation enables where the device reports it, for a vertex or
 +/// post-tessellation vertex function's `[[clip_distance]]` and the render encoder's depth-range
 +/// folding twin; the translator refuses clip distances on a device without it and the encoder
@@ -732,7 +754,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
  /// The feature of `VK_KHR_shader_quad_control` (one of [`OPTIONAL_EXTENSIONS`]), which device
  /// creation enables where the device lists the extension and reports it: a fragment function whose
  /// group operations read, combine or count other lanes runs its quads whole
-@@ -844,6 +886,13 @@ pub(crate) const PIXEL_INTERLOCK: &[Feature] =
+@@ -844,6 +908,13 @@ pub(crate) const PIXEL_INTERLOCK: &[Feature] =
  pub(crate) const BARYCENTRICS: &[Feature] =
      &[feature!(barycentric.fragment_shader_barycentric => FragmentShaderBarycentric)];
  
@@ -746,7 +768,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
  /// The features of `VK_EXT_border_color_swizzle` ([`BORDER_SWIZZLE_EXTENSIONS`]): enabled together
  /// where the device lists the extensions and reports `borderColorSwizzleFromImage` (Vulkan requires
  /// `borderColorSwizzle` of a device that lists it), and neither otherwise. No answer chooses a
-@@ -930,6 +979,10 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
+@@ -930,6 +1001,10 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
      MIN_LOD_CLAMPS,
      FILL_MODES,
      ALPHA_TO_ONE,
@@ -757,7 +779,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      QUAD_CONTROL,
      PIXEL_INTERLOCK,
      BARYCENTRICS,
-@@ -1067,9 +1120,6 @@ pub enum Missing {
+@@ -1067,9 +1142,6 @@ pub enum Missing {
          /// lists: Vulkan answers which types a buffer can use only for a created device.
          offered: String,
      },
@@ -767,7 +789,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      /// The layout of one of the runtime's descriptor sets, `set` 0 (empty) or 1 (the texture and
      /// sampler arrays), which `vkGetDescriptorSetLayoutSupport` reports unsupported. Vulkan
      /// answers it only for a created device, so `Device::new` asks it, and
-@@ -1102,7 +1152,6 @@ impl fmt::Display for Missing {
+@@ -1102,7 +1174,6 @@ impl fmt::Display for Missing {
                  f,
                  "a memory type with {flags} for buffers (the device offers buffers: {offered})"
              ),
@@ -775,7 +797,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
              Missing::SetLayout { set } => write!(
                  f,
                  "support for descriptor set {set}'s layout (vkGetDescriptorSetLayoutSupport)"
-@@ -1147,6 +1196,10 @@ impl std::error::Error for BelowFloor {}
+@@ -1147,6 +1218,10 @@ impl std::error::Error for BelowFloor {}
  /// `Debug` prints the answers, the extensions and the queue family, and leaves out the feature
  /// structures and the memory properties.
  pub struct Capabilities {
@@ -786,7 +808,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      /// `shaderFloat16`: `half` arithmetic in 16 bits.
      pub float16: bool,
      /// `shaderStorageImageReadWithoutFormat`: storage-image reads without a declared format, on
-@@ -1168,6 +1221,9 @@ pub struct Capabilities {
+@@ -1168,6 +1243,9 @@ pub struct Capabilities {
      /// takes the offset as its own `Offset` operand. Where it is false, the sample branches over
      /// the offset's values, each branch with its value as `ConstOffset`.
      pub texel_offset_operand: bool,
@@ -796,7 +818,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      /// Always true: the floor's descriptor limits hold the sampled-texture array's second
      /// elements, so a draw may read, through a texture, an attachment its own pass renders on
      /// every device, as Metal reads a render target. It reads through the attachment feedback loop
-@@ -1180,6 +1236,12 @@ pub struct Capabilities {
+@@ -1180,6 +1258,12 @@ pub struct Capabilities {
      /// whose functions can read a texture take. Where it does not hold, a draw reads through a
      /// copy of the image, and every pass renders through a render pass object.
      pub feedback_loop: bool,
@@ -809,7 +831,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      /// The features device creation enables: every one the floor requires, each of the optional,
      /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
      /// and fault-report ones the device reports, the attachment-read ones where
-@@ -1223,6 +1285,7 @@ impl std::fmt::Debug for Capabilities {
+@@ -1223,6 +1307,7 @@ impl std::fmt::Debug for Capabilities {
                  &self.subgroup_uniform_control_flow,
              )
              .field("texel_offset_operand", &self.texel_offset_operand)
@@ -817,7 +839,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
              .field("attachment_reads", &self.attachment_reads)
              .field("feedback_loop", &self.feedback_loop)
              .field("extensions", &self.extensions)
-@@ -1337,6 +1400,7 @@ unsafe fn query(
+@@ -1337,6 +1422,7 @@ unsafe fn query(
          let feedback_loop_listed = listed(ash::ext::attachment_feedback_loop_layout::NAME);
          let divisor_listed = listed(ash::khr::vertex_attribute_divisor::NAME)
              || listed(ash::ext::vertex_attribute_divisor::NAME);
@@ -825,7 +847,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
          let border_swizzle_listed = listed(ash::ext::border_color_swizzle::NAME);
          let linear_attachment_listed = listed(ash::nv::linear_color_attachment::NAME);
          let fault_listed = listed(ash::ext::device_fault::NAME);
-@@ -1361,6 +1425,7 @@ unsafe fn query(
+@@ -1361,6 +1447,7 @@ unsafe fn query(
              portability,
              feedback_loop,
              divisor,
@@ -833,7 +855,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
              border_swizzle,
              linear_attachment,
              fault,
-@@ -1403,6 +1468,9 @@ unsafe fn query(
+@@ -1403,6 +1490,9 @@ unsafe fn query(
          if divisor_listed {
              features = features.push_next(&mut *divisor);
          }
@@ -843,7 +865,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
          if border_swizzle_listed {
              features = features.push_next(&mut *border_swizzle);
          }
-@@ -1447,6 +1515,7 @@ unsafe fn query(
+@@ -1447,6 +1537,7 @@ unsafe fn query(
          portability.p_next = std::ptr::null_mut();
          feedback_loop.p_next = std::ptr::null_mut();
          divisor.p_next = std::ptr::null_mut();
@@ -851,7 +873,28 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
          border_swizzle.p_next = std::ptr::null_mut();
          linear_attachment.p_next = std::ptr::null_mut();
          fault.p_next = std::ptr::null_mut();
-@@ -1533,11 +1602,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+@@ -1497,7 +1588,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+     for feature in REQUIRED.iter().chain(portability) {
+         if *(feature.field)(&mut reported) == vk::TRUE {
+             *(feature.field)(&mut features) = vk::TRUE;
+-        } else {
++        } else if !(small() && vulkan_name(feature.member) == SMALL_WITHOUT) {
+             missing.push(Missing::Feature {
+                 structure: feature.structure,
+                 member: vulkan_name(feature.member),
+@@ -1505,6 +1596,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+         }
+     }
+     for (name, value, needed) in limits(device) {
++        let needed = if small() && name.starts_with("maxComputeWorkGroup") {
++            needed.min(SMALL_WORKGROUP)
++        } else {
++            needed
++        };
+         if value < needed {
+             missing.push(Missing::Limit {
+                 name,
+@@ -1533,11 +1629,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
      if let Err(lacking) = choose(&device.memory, u32::MAX) {
          missing.extend(lacking);
      }
@@ -870,7 +913,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
          return Err(BelowFloor { missing });
      };
-@@ -1546,6 +1617,10 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+@@ -1546,6 +1644,10 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
          .chain(MIN_LOD_CLAMPS)
          .chain(FILL_MODES)
          .chain(ALPHA_TO_ONE)
@@ -881,7 +924,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
          .chain(QUAD_CONTROL)
          .chain(PIXEL_INTERLOCK)
      {
-@@ -1563,6 +1638,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+@@ -1563,6 +1665,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
              *(feature.field)(&mut features) = vk::TRUE;
          }
      }
@@ -895,7 +938,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
      let border_swizzle = BORDER_SWIZZLE_EXTENSIONS.iter().all(|&name| listed(name))
          && (BORDER_SWIZZLE.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
      if border_swizzle {
-@@ -1619,8 +1701,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+@@ -1619,8 +1728,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
              .shader_subgroup_uniform_control_flow
              == vk::TRUE,
          texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
@@ -907,7 +950,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
          features,
          extensions: DEVICE_EXTENSIONS
              .iter()
-@@ -1629,7 +1714,9 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+@@ -1629,7 +1741,9 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                      .iter()
                      .filter(|&&extension| listed(extension)),
              )
@@ -917,7 +960,7 @@ index ce0d17137ac7e72d8f23b924c25fda476ecf8b31..3c1a6a84d62ce8fd2765538ca33bf4b0
              .chain(BORDER_SWIZZLE_EXTENSIONS.iter().filter(|_| border_swizzle))
              .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
              .chain(
-@@ -1921,16 +2008,3 @@ pub(crate) fn vulkan_name(member: &str) -> String {
+@@ -1921,16 +2035,3 @@ pub(crate) fn vulkan_name(member: &str) -> String {
      }
      name
  }
@@ -2825,6 +2868,23 @@ index 3cf89d9d7df8d94a6bea36efdd24b09185d37d94..394dcfc65cd425c890df7fb7f6cf040a
              let patch_state = state(name, &device, &patch);
              // A draw reads the gone texture while it lives, then it goes and its index is free.
              let out = buffers.of(&device, &[0; 8 * RECORD]);
+diff --git a/crates/metal2vulkan-runtime/src/tests/one_path.rs b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+index 650adbd23e30f9fea89138b845337635ca691593..78da036e553d05f885feb95874ba453c8224061b 100644
+--- a/crates/metal2vulkan-runtime/src/tests/one_path.rs
++++ b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+@@ -76,6 +76,12 @@ const DEVICE_TYPE: &[&str] = &["device_type", "deviceType"];
+ /// The lines that may hold what the scan finds on them, each by its crate's path and its text
+ /// with the comment removed and trimmed.
+ const ALLOWED: &[(&str, &str)] = &[
++    // The small floor (floor.rs, `small`): what the host asks for a guest that draws with less,
++    // a watch's. It names no device: which devices are over it is decided by Vulkan's queries.
++    (
++        "metal2vulkan-runtime/src/floor.rs",
++        "*SMALL.get_or_init(|| std::env::var_os(\"M2V_SMALL_FLOOR\").is_some())",
++    ),
+     // Unified memory, decided by Vulkan's device type alone (rule 2).
+     (
+         "metal2vulkan-runtime/src/device.rs",
 diff --git a/crates/metal2vulkan-runtime/src/tests/opengl_mode.rs b/crates/metal2vulkan-runtime/src/tests/opengl_mode.rs
 index 5a7dc7c79e9f29ce74a6ba0eb8fa36fa10818900..713d737a3ebfe8612be9c4124191b3fdee23d314 100644
 --- a/crates/metal2vulkan-runtime/src/tests/opengl_mode.rs
