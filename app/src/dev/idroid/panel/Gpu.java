@@ -32,7 +32,9 @@ final class Gpu {
     private static final String TAG = "iDroid";
     /** The host's socket, in the abstract namespace: this app's processes alone may connect. */
     private static final String SOCKET = "@dev.idroid.panel.gpu";
+    /** The Metal bundle: the phone's, and the same marked as watchOS's for the watch. */
     private static final String BUNDLE = "assets/gpu/reims-graphics.bundle/";
+    private static final String WATCH_BUNDLE = "assets/gpu-watch/reims-graphics.bundle/";
     /** The GPU's host, as the package carries it. */
     static final String HOST = "libgpuhost.so";
     static final String[] PROGRAMS = {HOST, "libreims_vgpu_compile.so", "libidroidrelay.so"};
@@ -63,7 +65,10 @@ final class Gpu {
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {
-            installBundle(c, new File(home, "root/System/Library/Extensions/reims-graphics.bundle"));
+            if (!installBundle(c, Device.current(c) == Device.WATCH ? WATCH_BUNDLE : BUNDLE,
+                    new File(home, "root/System/Library/Extensions/reims-graphics.bundle"))) {
+                return Collections.emptyList();  // a package without this device's bundle
+            }
             log.delete();
             for (boolean turnip : drivers(c, home)) {
                 // The frames go to this app's window through the relay the package carries for a
@@ -78,7 +83,7 @@ final class Gpu {
                 if (flags.isEmpty()) cmd.add("-v"); else cmd.addAll(flags);
                 Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
                 long from = log.length();
-                Process p = launch(cmd, dir, log);
+                Process p = launch(cmd, dir, log, Device.current(c) == Device.WATCH);
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver") + ")");
@@ -119,7 +124,7 @@ final class Gpu {
                 cmd.addAll(driver(c, turnip));
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
-                Process p = launch(cmd, dir, log);
+                Process p = launch(cmd, dir, log, Device.current(c) == Device.WATCH);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 boolean ended = end(p);
                 if (up) {
@@ -207,12 +212,15 @@ final class Gpu {
     }
 
     /** The host started in `dir`, its output added to `log`, its caches (compiled pipelines) under HOME. */
-    private static Process launch(List<String> cmd, File dir, File log) throws IOException {
+    private static Process launch(List<String> cmd, File dir, File log, boolean watch) throws IOException {
         ProcessBuilder b = new ProcessBuilder(cmd)
                 .directory(dir)
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log));
         b.environment().put("HOME", dir.getPath());
+        // The watch's system asks less of a GPU than the phone's: its host takes devices under
+        // metal2vulkan's small floor (floor.rs, `small`), which ARM's Mali-G78 is over.
+        if (watch) b.environment().put("M2V_SMALL_FLOOR", "1");
         b.environment().put("TMPDIR", new File(dir, "tmp").getPath());
         return b.start();
     }
@@ -253,13 +261,15 @@ final class Gpu {
         return o;
     }
 
-    /** The bundle's files out of the package into `to`, where they differ. */
-    private static void installBundle(Context c, File to) throws IOException {
+    /** The bundle's files (those under `from` in the package) into `to`, where they differ; false where the package has none. */
+    private static boolean installBundle(Context c, String from, File to) throws IOException {
+        boolean any = false;
         try (ZipFile apk = new ZipFile(c.getApplicationInfo().sourceDir)) {
             for (Enumeration<? extends ZipEntry> all = apk.entries(); all.hasMoreElements(); ) {
                 ZipEntry e = all.nextElement();
-                if (e.isDirectory() || !e.getName().startsWith(BUNDLE)) continue;
-                File f = new File(to, e.getName().substring(BUNDLE.length()));
+                if (e.isDirectory() || !e.getName().startsWith(from)) continue;
+                any = true;
+                File f = new File(to, e.getName().substring(from.length()));
                 if (!f.getCanonicalPath().startsWith(to.getCanonicalPath() + File.separator)) continue;
                 f.getParentFile().mkdirs();
                 try (InputStream in = apk.getInputStream(e)) {
@@ -274,6 +284,7 @@ final class Gpu {
                 }
             }
         }
+        return any;
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

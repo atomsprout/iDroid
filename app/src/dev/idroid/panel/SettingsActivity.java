@@ -146,6 +146,13 @@ public final class SettingsActivity extends Activity {
             String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
             row(g, d.name, detail, v -> { if (!now) switchTo(d); });
         }
+        if (Device.current(this) == Device.WATCH) {
+            // On a wrist by default: a watch on its charger shows Nightstand mode when left alone.
+            boolean on = BatteryLink.watchOnCharger(this);
+            row(g, getString(R.string.settings_watch_charger),
+                    getString(on ? R.string.settings_watch_charger_on : R.string.settings_watch_charger_off),
+                    v -> { BatteryLink.setWatchOnCharger(this, !on); go(Page.MAIN); });
+        }
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
