@@ -42,7 +42,7 @@ struct PersonaTable {
   uint8_t info[64][348];  // struct kpersona_info
 };
 PersonaTable* g_personas;
-constexpr uint32_t kSystemPersona = 99;  // PERSONA_SYSTEM_UID
+using proc::kSystemPersona;
 
 void persona_fill(uint8_t* info, uint32_t id, int32_t type, uint32_t uid, const char* name) {
   memset(info, 0, 348);
@@ -152,10 +152,6 @@ Sys persona_call(const uint64_t* a) {
   if (op == 6 && a[3]) memcpy(&about, gp<uint8_t>(a[3]), 4);
   if (op == 10 && a[3]) memcpy(&about, gp<uint8_t>(a[3]) + 20, 4);
   uint32_t current = proc::persona_of_pid(about);
-  if (current == proc::kNoPersona && !identity::phone()) {
-    proc::Cred cred;
-    if (proc::cred_of_pid(about, &cred)) current = kSystemPersona;
-  }
   shm::Hold h(t->lock);
   auto id_of = [&](int i) { uint32_t v; memcpy(&v, t->info[i] + 4, 4); return v; };
   auto type_of = [&](int i) { int32_t v; memcpy(&v, t->info[i] + 8, 4); return v; };

@@ -217,6 +217,12 @@ var added = map[string][]kv{
 		// iBoot writes the panel's UI scale here (3: @3x, 390 x 844 points on this panel);
 		// MobileGestalt's main-screen-scale and with it every UIKit size come from it.
 		{"display-scale", vData(u32(3))},
+	},
+}
+
+// The phone's alone, set by buildRegistry for the phone's tree.
+var phoneAdded = map[string][]kv{
+	"chosen": {
 		// The fuse state iBoot reports. The template has zeros; this is a production-fused
 		// device that has been demoted (certificate production/secure, effective AP
 		// production status 0). It is the closest real state to this environment, where
@@ -234,7 +240,10 @@ var added = map[string][]kv{
 }
 
 // What differs on a watch (Watch7,1: S9, board 8): the chip, and a panel at @2x. Set by
-// buildRegistry for the tree it is given; empty for the phone's.
+// buildRegistry for the tree it is given. The watch's tree keeps the fuse state its template has:
+// the phone's stands in for an activation a phone needs before SpringBoard shows its Home Screen,
+// and nothing of a watch's boot here was found to need one (its setup is pairing, which the
+// firmware's own ForceNoBuddy leaves out: data.go).
 var watchFills = map[string][]byte{
 	"chip-id":                 u32(0x8310),
 	"board-id":                u32(0x08),
@@ -324,7 +333,7 @@ func volumeUUID(bsd string) string {
 
 func buildRegistry(dt *dtNode) *regNode {
 	id := &ids{0x100000100}
-	deviceFills, deviceAdded = nil, nil
+	deviceFills, deviceAdded = nil, phoneAdded
 	if m, _ := dt.prop("model"); strings.HasPrefix(cstr(m), "Watch") {
 		deviceFills, deviceAdded = watchFills, watchAdded
 	}
@@ -617,6 +626,19 @@ func makeRegistry(devicetree, out string) error {
 // next boot (refreshRegistry).
 const registryVersion = "3\n"
 
+// The same for what buildRegistry makes of a watch's tree alone, so that a change there makes
+// the watches' registries again and leaves the phones' (which keep no tree to make one from
+// where an older fwprep installed them).
+const watchRegistryVersion = "3.1\n"
+
+// stampFor is the version a registry made from this tree is stamped with.
+func stampFor(dt *dtNode) string {
+	if m, _ := dt.prop("model"); strings.HasPrefix(cstr(m), "Watch") {
+		return watchRegistryVersion
+	}
+	return registryVersion
+}
+
 // Where a root keeps its registry, the stamp of the version that made it, and the device
 // tree it was made from.
 const (
@@ -631,15 +653,18 @@ const (
 func refreshRegistry(root, tree string) (bool, error) {
 	dir := filepath.Join(root, registryDir)
 	stamp, err := os.ReadFile(filepath.Join(dir, registryStamp))
-	if err == nil && string(stamp) == registryVersion {
-		return false, nil
-	}
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
 	dt, _, keptErr := readDeviceTree(filepath.Join(dir, registryTree))
 	if keptErr == nil {
+		if string(stamp) == stampFor(dt) {
+			return false, nil
+		}
 		return true, writeRegistry(dir, dt, nil)
+	}
+	if err == nil && string(stamp) == registryVersion {
+		return false, nil
 	}
 	if tree != "" {
 		return true, installRegistry(root, tree)
@@ -678,14 +703,14 @@ func writeRegistry(dir string, dt *dtNode, keepTree []byte) error {
 	if err := writeIdentity(dir, dt); err != nil {
 		return err
 	}
-	return writeRegistryAndStamp(dir, nodeValue(buildRegistry(dt)))
+	return writeRegistryAndStamp(dir, nodeValue(buildRegistry(dt)), stampFor(dt))
 }
 
-func writeRegistryAndStamp(dir string, v value) error {
+func writeRegistryAndStamp(dir string, v value, stamp string) error {
 	if err := writeRegistryFile(filepath.Join(dir, registryFile), serializeRegistry(v)); err != nil {
 		return err
 	}
-	return writeRegistryFile(filepath.Join(dir, registryStamp), []byte(registryVersion))
+	return writeRegistryFile(filepath.Join(dir, registryStamp), []byte(stamp))
 }
 
 func writeRegistryFile(path string, data []byte) error {
