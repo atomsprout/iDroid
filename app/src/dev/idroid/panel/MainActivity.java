@@ -29,48 +29,11 @@ public final class MainActivity extends Activity {
     private HomeReady homeReady;
     private boolean watch;
 
-    /**
-     * The watch's two buttons, under its panel: the Digital Crown (pressed; it does not turn)
-     * and the side button. The Android volume keys are the same two.
-     */
-    private android.view.View withWatchButtons(PanelView panel) {
+    /** The watch's case around its panel, with the Digital Crown and the side button (WatchCase). */
+    private android.view.View withWatchCase(PanelView panel) {
         android.widget.FrameLayout all = new android.widget.FrameLayout(this);
         all.addView(panel);
-        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.setGravity(android.view.Gravity.CENTER);
-        float d = getResources().getDisplayMetrics().density;
-        int[][] buttons = {{R.string.watch_crown, PanelLink.USAGE_HOME}, {R.string.watch_side, PanelLink.USAGE_POWER}};
-        for (int[] b : buttons) {
-            final int usage = b[1];
-            android.widget.TextView t = new android.widget.TextView(this);
-            t.setText(b[0]);
-            t.setTextSize(15);
-            t.setTextColor(0xFFF5F5F7);
-            t.setGravity(android.view.Gravity.CENTER);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0xFF1C1C1E);
-            bg.setCornerRadius(24 * d);
-            t.setBackground(bg);
-            t.setPadding((int) (22 * d), (int) (13 * d), (int) (22 * d), (int) (13 * d));
-            t.setOnTouchListener((v, e) -> {
-                int a = e.getActionMasked();
-                if (a == android.view.MotionEvent.ACTION_DOWN) { link.key(usage, true); v.setAlpha(0.6f); }
-                else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
-                    link.key(usage, false);
-                    v.setAlpha(1f);
-                }
-                return true;
-            });
-            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = lp.rightMargin = (int) (10 * d);
-            row.addView(t, lp);
-        }
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.BOTTOM);
-        lp.bottomMargin = (int) (56 * d);
-        all.addView(row, lp);
+        all.addView(new WatchCase(this, panel, () -> link));
         return all;
     }
 
@@ -101,7 +64,7 @@ public final class MainActivity extends Activity {
         watch = Device.current(this) == Device.WATCH;
         // The watch's system has no daemon of ours to say its face is up (PanelView waits instead).
         if (!watch) homeReady = new HomeReady(this, panel);
-        if (watch) setContentView(withWatchButtons(panel)); else setContentView(panel);
+        if (watch) setContentView(withWatchCase(panel)); else setContentView(panel);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
         if (Build.VERSION.SDK_INT >= 34) followBackGestures();

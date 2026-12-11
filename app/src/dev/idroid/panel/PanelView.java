@@ -48,9 +48,17 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** The panel's shape until the first frame says otherwise (iPhone14,7). */
     private volatile int requestedHz;
     private final float defaultAspect;
-    /** A watch: its panel does not fill the screen, and its corners are round. */
+    /**
+     * A watch: its panel is small, as a watch's is, with round corners, in a case (WatchCase).
+     * It is drawn a whole number of times its own pixels, the most that leaves WATCH_FILL of
+     * this screen's width to it (the case and the crown take the rest): twice on a phone, so
+     * every watch is about as large as the largest is in the hand, and sharp.
+     */
     private final boolean watch;
-    private static final float WATCH_FILL = 0.82f, WATCH_CORNER = 0.2f;
+    private static final float WATCH_FILL = 0.70f;
+    static final float WATCH_CORNER = 0.2f;
+    private volatile float pixelScale;  // this screen's pixels for one of the panel's
+    private Runnable onLayout;
     private final android.graphics.Path outline = new android.graphics.Path();  // guarded by lock
     private static final int MAX_FINGERS = 5;
     /** Android caps system back-gesture exclusion to 200 dp vertically per edge. */
@@ -92,7 +100,6 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     };
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] pointerOfFinger = new int[MAX_FINGERS];
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
@@ -117,8 +124,6 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         readyAtLatest = watch ? WATCH_READY_MS : READY_AT_LATEST_MS;
         getHolder().addCallback(this);
         textPaint.setColor(Color.LTGRAY);
-        rimPaint.setStyle(Paint.Style.STROKE);
-        rimPaint.setColor(0xFF3A3A3C);
         textPaint.setTextAlign(Paint.Align.CENTER);
         java.util.Arrays.fill(pointerOfFinger, -1);
     }
@@ -218,7 +223,19 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         synchronized (lock) {
             if (frame != null) aspect = (float) frame.getWidth() / frame.getHeight();
         }
-        float w = Math.min(width, height * aspect) * (watch ? WATCH_FILL : 1), h = w / aspect;
+        float w = Math.min(width, height * aspect), h;
+        int panelWidth;
+        synchronized (lock) {
+            panelWidth = frame != null ? frame.getWidth() : 0;
+        }
+        if (watch) {
+            w *= WATCH_FILL;
+            if (panelWidth == 0) panelWidth = Device.WATCH.panelWidth;
+            // Whole pixels where there is room for two or more of them; a small window takes what fits.
+            if (w >= 2 * panelWidth) w = (float) Math.floor(w / panelWidth) * panelWidth;
+        }
+        h = w / aspect;
+        pixelScale = panelWidth > 0 ? w / panelWidth : 0;
         float left = (width - w) / 2, top = (height - h) / 2;
         synchronized (lock) {
             screen.set(left, top, left + w, top + h);
@@ -226,6 +243,22 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (watch) outline.addRoundRect(screen, w * WATCH_CORNER, w * WATCH_CORNER, android.graphics.Path.Direction.CW);
         }
         placeLayer();
+        Runnable told = onLayout;
+        if (told != null) post(told);
+    }
+
+    /** The panel's rectangle in this view, and how many of this screen's pixels one of its own is. */
+    void screen(RectF out) {
+        synchronized (lock) { out.set(screen); }
+    }
+
+    float pixelScale() {
+        return pixelScale;
+    }
+
+    /** Told (on the main thread) when the panel's rectangle changes. */
+    void onLayout(Runnable r) {
+        onLayout = r;
     }
 
     /** Where the GPU's own pictures go, when the host sends those (DisplayLink), and how much they show. */
@@ -260,10 +293,6 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 if (frame != null && panelOn && shown > 0) c.drawBitmap(frame, null, screen, bitmapPaint);
                 if (splashStart != 0) drawSplash(c, splashTime(now), frame != null ? 1 - shown : 1);
                 c.restore();
-                if (watch) {  // the watch's rim: its panel is black on black otherwise
-                    rimPaint.setStrokeWidth(screen.width() * 0.012f);
-                    c.drawPath(outline, rimPaint);
-                }
             } finally {
                 getHolder().unlockCanvasAndPost(c);
             }

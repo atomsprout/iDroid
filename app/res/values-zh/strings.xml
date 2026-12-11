@@ -131,8 +131,6 @@
     <string name="settings_device_switch">切换到 %1$s？</string>
     <string name="settings_device_switch_detail">%1$s 会关机，里面的数据保留。还没有固件的设备会先下载自己的固件。</string>
     <string name="settings_device_busy">正在下载或安装固件，请先暂停或等它完成。</string>
-    <string name="watch_crown">数码表冠</string>
-    <string name="watch_side">侧边按钮</string>
     <string name="settings_feedback">反馈问题</string>
     <string name="settings_feedback_detail">在 GitHub 上提交，自动附上这台设备的信息</string>
     <string name="settings_logs">分享日志</string>

@@ -24,7 +24,7 @@ enum Device {
             new String[] {"Firmware/all_flash/DeviceTree.d27ap.im4p", "141-09773-235.dmg.aea", "141-10327-223.dmg.aea"},
             new long[] {51588L, 2415919104L, 8388608000L},
             new long[] {14_487_942_246L, 7_641_786_443L, 1_500_000_000L, 10_000_000L, 300_000_000L},
-            50_000_000_000L, 1170f / 2532f),
+            50_000_000_000L, 1170f / 2532f, 1170),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
     WATCH("Watch7,1", "Apple Watch Series 9", "watchOS", "27.2", "24S118", "watch",
             "https://updates.cdn-apple.com/2026FallFCS/fullrestores/142-48899/8300757E-0764-4393-ACB8-F3B486BF7D19/"
@@ -33,7 +33,7 @@ enum Device {
             new String[] {"Firmware/all_flash/DeviceTree.n207sap.im4p", "141-08453-168.dmg.aea"},
             new long[] {39628L, 5033164800L},
             new long[] {11_201_016_522L, 0L, 1_200_000_000L, 10_000_000L, 300_000_000L},
-            24_000_000_000L, 352f / 430f);
+            24_000_000_000L, 352f / 430f, 352);
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
     final String model, name, system, version, build;
@@ -49,9 +49,11 @@ enum Device {
     final long storageNeeded;
     /** The panel's shape until the first frame says. */
     final float aspect;
+    /** The panel's width in its own pixels, likewise. */
+    final int panelWidth;
 
     Device(String model, String name, String system, String version, String build, String subdirectory, String ipswUrl,
-           long ipswSize, String[] members, long[] sizes, long[] installWeights, long storageNeeded, float aspect) {
+           long ipswSize, String[] members, long[] sizes, long[] installWeights, long storageNeeded, float aspect, int panelWidth) {
         this.model = model;
         this.name = name;
         this.system = system;
@@ -65,6 +67,7 @@ enum Device {
         this.installWeights = installWeights;
         this.storageNeeded = storageNeeded;
         this.aspect = aspect;
+        this.panelWidth = panelWidth;
     }
 
     /** What is downloaded, in all. */

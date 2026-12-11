@@ -82,7 +82,9 @@ from the firmware, not from a switch:
 The watch draws on the CPU only, and its faces need Metal: ClockFace shows a fallback face.
 In the app, `Device` names the two devices; the watch's root, firmware and logs are under
 `files/watch/`, the phone's where they always were, and the settings switch between them
-(one runs at a time).
+(one runs at a time). The watch's panel is drawn a whole number of times its
+own pixels inside a case (`WatchCase`), whose Digital Crown turns under a finger: the panel
+link's `IDCR` message, which ikernel hands on as a scroll event.
 
 ## Hardware rendering
 

@@ -1409,6 +1409,31 @@ void key_from_host(HidService& d, uint32_t usage_page, uint32_t usage, bool down
   hid_enqueue(d, &q, sizeof q);
 }
 
+// A wheel's turn is a scroll event along y (a watch's Digital Crown: UIKit makes its wheel
+// event of one). The event's data is an axis event's: the three axes as 16.16 fixed point,
+// as IOHIDEventCreateScrollEvent of this firmware stores them.
+struct HidScrollEventData {  // IOHIDScrollEventData, 28 bytes
+  uint32_t size, type, options;
+  uint8_t depth, reserved[3];
+  int32_t x, y, z;
+};
+static_assert(sizeof(HidScrollEventData) == 28);
+
+void wheel_from_host(HidService& d, float turn) {
+  if (!(turn > -4096.f && turn < 4096.f)) return;
+  struct {
+    HidEventHeader h;
+    HidScrollEventData e;
+  } __attribute__((packed)) q{};
+  q.h.timestamp = mach_time_of(0);
+  q.h.sender = g_nodes[d.node].id;
+  q.h.event_count = 1;
+  q.e.size = sizeof q.e;
+  q.e.type = 6;  // scroll
+  q.e.y = static_cast<int32_t>(turn * 65536.f);
+  hid_enqueue(d, &q, sizeof q);
+}
+
 void input_from_host(const hostlink::Input& in) {
   std::lock_guard<std::mutex> hold(g_hid_lock);
   if (in.kind == hostlink::Input::kTouch || in.kind == hostlink::Input::kDisconnected) {
@@ -1431,6 +1456,8 @@ void input_from_host(const hostlink::Input& in) {
     touch_from_host(*d, in.a, in.b, in.x, in.y, in.time_ns);
   } else if (in.kind == hostlink::Input::kKey) {
     if (HidService* d = hid_service_for_page(kUsagePageConsumer)) key_from_host(*d, in.a >> 16, in.a & 0xffff, in.b != 0);
+  } else if (in.kind == hostlink::Input::kWheel) {
+    if (HidService* d = hid_service_for_page(kUsagePageConsumer)) wheel_from_host(*d, in.y);
   }
 }
 

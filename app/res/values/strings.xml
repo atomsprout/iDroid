@@ -133,8 +133,6 @@
     <string name="settings_device_switch">Switch to %1$s?</string>
     <string name="settings_device_switch_detail">%1$s is powered off; what is on it stays. A device without firmware yet downloads its own first.</string>
     <string name="settings_device_busy">A firmware is being downloaded or installed. Pause it or let it finish first.</string>
-    <string name="watch_crown">Digital Crown</string>
-    <string name="watch_side">Side button</string>
     <string name="settings_feedback">Report a problem</string>
     <string name="settings_feedback_detail">On GitHub, with this device\'s details filled in</string>
     <string name="settings_logs">Share logs</string>

@@ -7,7 +7,8 @@
   tools/panel.py shot out.png              # the current frame
   tools/panel.py tap 0.5 0.5               # coordinates are 0..1 across the panel
   tools/panel.py swipe 0.5 0.98 0.5 0.4 [seconds]
-  tools/panel.py key power|volup|voldown   # press and release a button
+  tools/panel.py key power|volup|voldown|home   # press and release a button (home: a watch's crown)
+  tools/panel.py crown 200                 # turn a watch's Digital Crown (negative: the other way)
   tools/panel.py wake                      # press the side button if the panel is off
   tools/panel.py watch DIR [seconds]       # saves every frame received meanwhile
   tools/panel.py rec swipe ... save DIR 5  # every 5th frame presented during the actions
@@ -28,6 +29,7 @@ import time
 import zlib
 
 FRAME, POWER, TOUCH, KEY = 0x42464449, 0x57504449, 0x43544449, 0x594B4449
+WHEEL = 0x52434449
 AUDIO = 0x55414449
 
 
@@ -204,6 +206,13 @@ def main(argv):
             s.sendall(struct.pack("<5I", KEY, 0x0C, usage, 1, 0))
             time.sleep(0.08)
             s.sendall(struct.pack("<5I", KEY, 0x0C, usage, 0, 0))
+            acted = True
+            i += 2
+        elif cmd == "crown":  # a watch's Digital Crown, turned: so far in all, in small steps
+            total, steps = float(argv[i + 1]), 20
+            for _ in range(steps):
+                s.sendall(struct.pack("<If3I", WHEEL, total / steps, 0, 0, 0))
+                time.sleep(0.02)
             acted = True
             i += 2
         elif cmd == "watch":
