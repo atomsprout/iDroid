@@ -49,8 +49,9 @@ public final class SetupActivity extends Activity {
     private ScrollView scroll;
     private Button back, next;
 
-    /** The GPU's answer, once asked (it takes a few seconds). */
+    /** The GPU's answer, once asked (it takes a few seconds), and the device it was asked for: a watch's can differ. */
     private static Gpu.Probe gpu;
+    private static Device gpuFor;
     private static boolean probing;
 
     // The firmware step's moving parts, updated in place while a download runs.
@@ -230,6 +231,7 @@ public final class SetupActivity extends Activity {
     private void gpu() {
         title.setText(words(getText(R.string.gpu_title)));
         text(body, getString(R.string.gpu_body), 16, WHITE);
+        if (gpuFor != Device.current(this) && !probing) gpu = null;
         if (gpu == null) {
             ProgressBar spinner = new ProgressBar(this);
             spinner.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
@@ -239,10 +241,12 @@ public final class SetupActivity extends Activity {
             if (!probing) {
                 probing = true;
                 final android.content.Context app = getApplicationContext();
+                final Device asked = Device.current(this);
                 new Thread(() -> {
                     Gpu.Probe p = Gpu.probe(app);
                     main.post(() -> {
                         gpu = p;
+                        gpuFor = asked;
                         probing = false;
                         if (step == Step.GPU && !isFinishing()) render();
                     });
