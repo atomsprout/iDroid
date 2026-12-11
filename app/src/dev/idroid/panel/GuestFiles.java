@@ -35,7 +35,8 @@ final class GuestFiles {
             return;
         }
         copy(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
-        if (copy(c, "assets/daemons/", new File(root, "usr/libexec")) > 0) daemonJobs(c, root);
+        copy(c, "assets/daemons/", new File(root, "usr/libexec"));
+        daemonJobs(c, root);
         shallowFramebuffer(root);
         registry(c, root);
     }
@@ -95,15 +96,14 @@ final class GuestFiles {
         }
     }
 
-    // fwprep owns the job cache, which a firmware install replaces.
+    /**
+     * fwprep owns the job cache, which a firmware install replaces: `fwprep job` decides what
+     * a root needs (an older prune version, a missing stamp, iDroid's jobs, the guest daemons
+     * present) and changes nothing where it is current, so it runs before every boot.
+     */
     private static void daemonJobs(Context c, File root) {
-        File cache = new File(root, "System/Library/xpc/launchd.plist");
+        if (!new File(root, "System/Library/xpc/launchd.plist").exists()) return;
         try {
-            // A binary plist keeps its strings as they are: the label is in it once the job is.
-            byte[] all = readAll(cache);
-            String jobs = new String(all, java.nio.charset.StandardCharsets.ISO_8859_1);
-            if (jobs.contains("dev.idroid.installd") &&
-                    jobs.contains("dev.idroid.dns") == new File(root, "usr/libexec/idroid-dns").exists()) return;
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
             if (!fwprep.exists()) {
                 Log.w(TAG, "no fwprep in this build: cannot register guest daemons");

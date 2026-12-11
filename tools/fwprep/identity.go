@@ -57,5 +57,5 @@ func writeIdentity(dir string, dt *dtNode) error {
 		lines = append(lines, fmt.Sprintf("panel_width=%d", p[0]), fmt.Sprintf("panel_height=%d", p[1]),
 			fmt.Sprintf("panel_ppi=%d", p[2]))
 	}
-	return writeRegistryFile(path, []byte(strings.Join(lines, "\n")+"\n"))
+	return writeFileAtomic(path, []byte(strings.Join(lines, "\n")+"\n"))
 }
