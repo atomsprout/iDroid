@@ -176,7 +176,10 @@ final class WatchCase extends View {
         double a = Math.toRadians(yaw), b = Math.toRadians(pitch);
         double x1 = x * Math.cos(a) + z * Math.sin(a), z1 = -x * Math.sin(a) + z * Math.cos(a);
         double y2 = y * Math.cos(b) - z1 * Math.sin(b), z2 = y * Math.sin(b) + z1 * Math.cos(b);
-        double eye = EYE * screen.height(), near = eye / Math.max(eye * 0.2, eye + z2);
+        // The case's front, seen straight, is where the eye's scale is one: the opening in it is
+        // the panel's own rectangle then, which the panel is drawn in without a view of its own.
+        double eye = EYE * screen.height(), front = screen.width() * DEPTH / 2;
+        double near = (eye - front) / Math.max(eye * 0.2, eye + z2);
         spot[0] = screen.centerX() + (float) (x1 * near);
         spot[1] = screen.centerY() + (float) (y2 * near);
     }
@@ -209,6 +212,23 @@ final class WatchCase extends View {
         screenShape.transform(face, glass);
         panel.pose(straight() ? null : face, !frontSeen());
         postInvalidateOnAnimation();
+        removeCallbacks(flat);
+        if (!straight()) postDelayed(flat, FLAT_CHECK_MS);
+    }
+
+    /** How often a turned watch looks whether the GPU's layer has come to show its panel. */
+    private static final long FLAT_CHECK_MS = 150;
+    /** The GPU's layer came while the watch was turned: it lies flat, and so does the case now. */
+    private final Runnable flat = this::flat;
+
+    private void flat() {
+        if (straight()) return;
+        if (panel.canPose()) postDelayed(flat, FLAT_CHECK_MS);
+        else {
+            if (straighten != null) straighten.cancel();
+            see();
+            keep();
+        }
     }
 
     /** Whether the eye sees the watch's front (its panel): not its back, nor its edge alone. */
@@ -704,6 +724,7 @@ final class WatchCase extends View {
     protected void onDetachedFromWindow() {
         stopCoasting();
         removeCallbacks(hold);
+        removeCallbacks(flat);
         if (straighten != null) straighten.cancel();
         super.onDetachedFromWindow();
     }

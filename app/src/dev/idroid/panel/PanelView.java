@@ -109,6 +109,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] pointerOfFinger = new int[MAX_FINGERS];
+    /** Where each finger last was on the panel (0 to 1 each way), for a cancel that no event brings. */
+    private final float[] fingerX = new float[MAX_FINGERS], fingerY = new float[MAX_FINGERS];
+    /**
+     * The GPU layer's count of frames when this boot began (clearFailure): a frame since then is
+     * this boot's own, and the layer shows the panel. The count is the process's and never goes
+     * back, so a boot whose window server draws on the processor is not taken for the one before.
+     */
+    private static volatile long layerFramesAtBoot;
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
     private volatile boolean failed;  // the boot ended: the word and its reason are the screen, and the layer is hidden
@@ -155,6 +163,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** A new boot: the failure the last one ended with goes. */
     void clearFailure() {
+        layerFramesAtBoot = DisplayLink.frames();
         failed = false;
         status = "";
         statusDetail = "";
@@ -279,20 +288,42 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * no touch reaches it.
      */
     void pose(android.graphics.Matrix m, boolean away) {
+        boolean hidden;
         synchronized (lock) {
+            boolean was = this.away;
             posed = m != null && m.invert(poseBack);
             if (posed) pose.set(m);
             this.away = away || (m != null && !posed);
+            hidden = this.away && !was;
         }
+        if (hidden) cancelTouches();  // no later event of theirs reaches iOS: they end here
         draw();
     }
 
     /**
      * Whether the panel can be seen from an angle: what the link brings is drawn here and can;
-     * the GPU's layer is the system's, which lays it flat.
+     * the GPU's layer is the system's, which lays it flat. A layer that starts to show after
+     * the watch was turned lies flat at once all the same: draw and onTouchEvent ask this for
+     * themselves, and WatchCase, which looks again while it is turned, straightens its case.
      */
     boolean canPose() {
-        return DisplayLink.frames() == 0;
+        return DisplayLink.frames() == layerFramesAtBoot;
+    }
+
+    /** Every touch iOS has of this view ends, cancelled where it last was; the side button held by one, too. */
+    private void cancelTouches() {
+        if (link == null) return;
+        long now = SystemClock.uptimeMillis() * 1000000L;  // the clock of a touch's own time
+        for (int f = 0; f < MAX_FINGERS; f++) {
+            if (pointerOfFinger[f] < 0) continue;  // free, or the back gesture's own
+            link.touch(now, f, PanelLink.CANCEL, fingerX[f], fingerY[f]);
+            pointerOfFinger[f] = -1;
+        }
+        if (waking) {
+            waking = false;
+            refreshGestureExclusion();
+            link.key(PanelLink.USAGE_POWER, false);
+        }
     }
 
     /** The panel's rectangle in this view, and how many of this screen's pixels one of its own is. */
@@ -336,8 +367,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 try {
                     c.drawColor(Color.BLACK);
                     c.save();
-                    if (posed) c.concat(pose);
-                    if (away) c.clipRect(0, 0, 0, 0);
+                    boolean turned = canPose();  // under the GPU's layer the panel lies flat
+                    if (posed && turned) c.concat(pose);
+                    if (away && turned) c.clipRect(0, 0, 0, 0);
                     else if (watch) c.clipPath(outline); else c.clipRect(screen);
                     long now = SystemClock.uptimeMillis();
                     float shown = iosShown(now);
@@ -628,7 +660,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             x = (px - screen.left) / screen.width();
             y = (py - screen.top) / screen.height();
         }
-        link.touch(nanos, finger, phase, Math.max(0f, Math.min(1f, x)), Math.max(0f, Math.min(1f, y)));
+        fingerX[finger] = Math.max(0f, Math.min(1f, x));
+        fingerY[finger] = Math.max(0f, Math.min(1f, y));
+        link.touch(nanos, finger, phase, fingerX[finger], fingerY[finger]);
     }
 
     // ---- Android's back ----
@@ -726,9 +760,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         android.graphics.Matrix back = null;
-        synchronized (lock) {
-            if (away) return true;
-            if (posed) back = new android.graphics.Matrix(poseBack);
+        if (canPose()) {  // the GPU's layer lies flat, whatever the pose was when it came
+            synchronized (lock) {
+                if (away) return true;
+                if (posed) back = new android.graphics.Matrix(poseBack);
+            }
         }
         if (back == null) return touch(e);
         MotionEvent on = MotionEvent.obtain(e);  // where the finger is on the panel as it is turned
