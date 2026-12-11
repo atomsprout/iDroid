@@ -31,6 +31,9 @@ final class GuestFiles {
 
     static void install(Context c, File root) {
         if (Device.current(c) != Device.PHONE) {  // the daemons and the driver are built for iOS
+            // fwprep's part of an update all the same: its daemon lists and the cache's code
+            // patches for a root an older build prepared (iDroid's own jobs it leaves out there).
+            daemonJobs(c, root);
             registry(c, root);
             return;
         }

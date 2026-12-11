@@ -20,6 +20,7 @@ import java.net.Socket;
  */
 final class Kernel {
     private static final String TAG = "iDroid";
+    private static final long PANEL_GONE_MS = 5000;  // for a killed system's panel link to close
     private static Process process;  // the first ikernel process (launchd), if this app process started it
 
     enum State { NO_FIRMWARE, RUNNING, FAILED }
@@ -106,11 +107,17 @@ final class Kernel {
     /**
      * Makes the app another device: the one that runs is powered off and the choice is kept,
      * both under boot's lock, so a boot asked for meanwhile (an activity that came back while
-     * the switch ran) waits and then starts the new device, never the old one again.
+     * the switch ran) waits and then starts the new device, never the old one again, and
+     * never takes the old one's last moments for the new one running.
      */
     static synchronized void switchTo(Context c, Device d) {
         killAll();
         process = null;
+        // The processes are ending, not ended: until the old system's panel link is gone a
+        // boot would take it for a running system of the new device and start nothing.
+        long deadline = android.os.SystemClock.uptimeMillis() + PANEL_GONE_MS;
+        while (panelAnswers() && android.os.SystemClock.uptimeMillis() < deadline)
+            android.os.SystemClock.sleep(50);
         Device.select(c, d);
     }
 
