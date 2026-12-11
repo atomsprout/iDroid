@@ -125,7 +125,7 @@ enum Device {
         return d;
     }
 
-    /** Makes the app this device from now on; the caller ends the one that runs (Kernel.shutdown). */
+    /** Makes the app this device from now on; through Kernel.switchTo, which ends the one that runs. */
     static void select(Context c, Device d) {
         try {
             if (d == PHONE) Files.deleteIfExists(choice(c).toPath());

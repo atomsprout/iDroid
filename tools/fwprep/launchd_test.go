@@ -244,3 +244,56 @@ func TestDisableDaemonsPreservesExistingOnFailure(t *testing.T) {
 		t.Errorf("disabled.migrated created despite failed write: %v", err)
 	}
 }
+
+// A watch's root gets its cache's patches of this version once; a phone's root is left alone,
+// and so is a watch's root that has no cache yet.
+func TestWatchCachePatchesAreRefreshedOnce(t *testing.T) {
+	mk := func(product string, cache bool) string {
+		root := t.TempDir()
+		cs := filepath.Join(root, "System/Library/CoreServices")
+		if err := os.MkdirAll(cs, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := plist.Marshal(map[string]any{"ProductName": product}, plist.XMLFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cs, "SystemVersion.plist"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if cache {
+			dir := filepath.Join(root, "System/Library/Caches/com.apple.dyld")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// Not a cache's header: patchCache leaves such a file alone.
+			if err := os.WriteFile(filepath.Join(dir, "dyld_shared_cache_arm64e"), make([]byte, 4096), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	stamp := func(root string) string {
+		b, _ := os.ReadFile(filepath.Join(root, "System/Library/Caches/idroid/cache-patches.version"))
+		return string(b)
+	}
+	for _, c := range []struct {
+		product string
+		cache   bool
+		want    string
+	}{
+		{"iPhone OS", true, ""},
+		{"Watch OS", false, ""},
+		{"Watch OS", true, watchCachePatchVersion},
+	} {
+		root := mk(c.product, c.cache)
+		for i := 0; i < 2; i++ {
+			if err := refreshWatchCachePatches(root); err != nil {
+				t.Fatalf("%s cache=%v: %v", c.product, c.cache, err)
+			}
+		}
+		if got := stamp(root); got != c.want {
+			t.Errorf("%s cache=%v: stamp %q, want %q", c.product, c.cache, got, c.want)
+		}
+	}
+}

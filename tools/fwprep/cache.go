@@ -334,7 +334,8 @@ func installName(b []byte, cmds [][3]uint64) string {
 	return ""
 }
 
-// The same two patches for the QuartzCore of watchOS 27.2 (24S118, Watch7,1).
+// The same two patches for the QuartzCore of watchOS 27.2 (24S118, Watch7,1); ikernel undoes
+// all of this list at load where the GPU's host runs (kernel/loader.cpp).
 var watchCodePatches = []codePatch{
 	{0x183ACA964, []uint32{0xD503237F}, []uint32{branch(0x183ACA964, 0x183DB7730)}},
 	{0x183E08B14, nil, []uint32{0xD2800000, 0xD65F03C0}},
@@ -558,6 +559,34 @@ func patchCache(dir string) error {
 		}
 	}
 	return nil
+}
+
+// A watch's root prepared by an older fwprep gets the code patches added since, before a
+// boot (`fwprep job`): the cache's files are patched in place, as `cache -patch-only` does,
+// once for each version of the list (a patch already made is left). The Data volume is not
+// touched. The phone's roots are left as they are: their list has no patch that a root made
+// by an older fwprep lacks and needs.
+const watchCachePatchVersion = "1\n" // 1: the empty face gallery
+
+func refreshWatchCachePatches(root string) error {
+	if !isWatch(root) {
+		return nil
+	}
+	dir := filepath.Join(root, "System/Library/Caches/com.apple.dyld")
+	if _, err := os.Stat(filepath.Join(dir, "dyld_shared_cache_arm64e")); err != nil {
+		return nil // no cache yet: an install prepares it with this list
+	}
+	stamp := filepath.Join(root, "System/Library/Caches/idroid/cache-patches.version")
+	if b, err := os.ReadFile(stamp); err == nil && string(b) == watchCachePatchVersion {
+		return nil
+	}
+	if err := patchCache(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(stamp, []byte(watchCachePatchVersion))
 }
 
 // cloneCache puts the firmware's cache files from src into dir, as clones where the file

@@ -178,8 +178,7 @@ public final class SettingsActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     final android.content.Context app = getApplicationContext();
                     new Thread(() -> {
-                        Kernel.shutdown();
-                        Device.select(app, d);
+                        Kernel.switchTo(app, d);
                         runOnUiThread(() -> {
                             startActivity(new android.content.Intent(app, MainActivity.class)
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK

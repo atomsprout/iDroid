@@ -103,6 +103,17 @@ final class Kernel {
         return args;
     }
 
+    /**
+     * Makes the app another device: the one that runs is powered off and the choice is kept,
+     * both under boot's lock, so a boot asked for meanwhile (an activity that came back while
+     * the switch ran) waits and then starts the new device, never the old one again.
+     */
+    static synchronized void switchTo(Context c, Device d) {
+        killAll();
+        process = null;
+        Device.select(c, d);
+    }
+
     /** Powers the phone off: ends every guest process. */
     static synchronized void shutdown() {
         killAll();
