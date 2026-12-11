@@ -186,51 +186,85 @@ void make_dynamic_region(const char* guest_dir) {
   register_file(g_cache.dev, g_cache.ino, cache_guest_path());
 }
 
-// Where there is a GPU, the window server composites with Metal as it does on a device, and
-// a watch's face gallery loads: the functions that fwprep turned off in the cache's file for
-// a system drawn on the CPU (codePatches and watchCodePatches in tools/fwprep/cache.go) get
-// their first instructions back, in this process's copy of the pages. Each cache known has
-// its words; a cache where a word is neither the patch's nor the original's is another one,
-// and is left alone.
-struct CodeWord { uint64_t addr; uint32_t patched, original; };
-
-bool words_are_known(const CodeWord* w, size_t n) {
-  for (size_t i = 0; i < n; i++) {
-    if (!vm::range_in_guest(w[i].addr, 4)) return false;
-    uint32_t have = *reinterpret_cast<uint32_t*>(w[i].addr);
-    if (have != w[i].patched && have != w[i].original) return false;
-  }
-  return true;
-}
-
-void restore_words(const CodeWord* w, size_t n) {
-  for (size_t i = 0; i < n; i++)
-    if (*reinterpret_cast<uint32_t*>(w[i].addr) != w[i].original && !vm::write_code(w[i].addr, &w[i].original, 4))
-      fatal("cache code at %#llx: %s", (unsigned long long)w[i].addr, strerror(errno));
-}
-
-void restore_metal_paths() {
-  // iOS 27.2.1 (24B156), iPhone14,7.
-  static const CodeWord kPhone[] = {
+// Where there is a GPU, the window server composites with Metal as it does on a phone:
+// the two functions of QuartzCore that fwprep turned to the CPU renderer in the cache's
+// file (codePatches in tools/fwprep/cache.go) get their first instructions back, in this
+// process's copy of the pages. A word that is neither the patch's nor the original's is
+// another cache: left alone.
+void restore_metal_compositor() {
+  struct Word { uint64_t addr; uint32_t patched, original; };
+  static const Word kWords[] = {
       {0x184301BB4, 0x140DBE09, 0xD503237F},  // AccelServer::renderer: b sw_renderer / pacibsp
       {0x1846BA540, 0xD2800000, 0xD503237F},  // CAMetalContextCreate: mov x0, #0 / pacibsp
       {0x1846BA544, 0xD65F03C0, 0xA9BE4FF4},  //   ret / stp x20, x19, [sp, #-0x20]!
   };
-  // watchOS 27.2 (24S118), Watch7,1: the same two of QuartzCore, and the block that loads one
-  // bundle's faces into the gallery (-[NTKFacesBundleArrayGalleryCollection loadFaces]'s).
-  static const CodeWord kWatch[] = {
-      {0x183ACA964, 0x140BB373, 0xD503237F},  // AccelServer::renderer: b sw_renderer / pacibsp
-      {0x183E08B14, 0xD2800000, 0xD503237F},  // CAMetalContextCreate: mov x0, #0 / pacibsp
-      {0x183E08B18, 0xD65F03C0, 0xA9BE4FF4},  //   ret / stp x20, x19, [sp, #-0x20]!
-      {0x1C3C03CFC, 0xD65F03C0, 0xD503237F},  // the gallery's block: ret / pacibsp
-  };
-  const CodeWord* words = identity::phone() ? kPhone : kWatch;
-  size_t n = identity::phone() ? sizeof kPhone / sizeof *kPhone : sizeof kWatch / sizeof *kWatch;
-  if (!words_are_known(words, n)) {
-    logf("ikernel: the cache's QuartzCore is not the one known: the window server stays on the CPU");
+  for (const Word& w : kWords) {
+    auto* p = reinterpret_cast<uint32_t*>(w.addr);
+    if (!vm::range_in_guest(w.addr, 4) || (*p != w.patched && *p != w.original)) {
+      logf("ikernel: the cache's QuartzCore is not the one known: the window server stays on the CPU");
+      return;
+    }
+  }
+  for (const Word& w : kWords)
+    if (*reinterpret_cast<uint32_t*>(w.addr) != w.original && !vm::write_code(w.addr, &w.original, 4))
+      fatal("cache code at %#llx: %s", (unsigned long long)w.addr, strerror(errno));
+}
+
+// The same for a cache whose patches fwprep keeps a list of its own for (a watch's: the
+// window server's two, and the face gallery left empty): fwprep wrote what its patches
+// replaced into a file beside the cache when it prepared this firmware (restoreFile in
+// tools/fwprep/cache.go: "uuid HEX", then "ADDRESS WORD" a line), and those words go back, in
+// this process's copy of the pages. Nothing of the firmware is in ikernel for it. The file
+// must be this cache's, by the UUID in the cache's header; a root without one (prepared
+// before fwprep kept it) stays as it is, drawn on the CPU.
+void restore_replaced_words(const char* host_dir) {
+  char p[path::kMax];
+  snprintf(p, sizeof p, "%s/idroid-restore", host_dir);
+  int fd = open(p, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    logf("ikernel: no %s: the window server stays on the CPU", p);
     return;
   }
-  restore_words(words, n);
+  char text[4096];
+  ssize_t n = read(fd, text, sizeof text - 1);
+  close(fd);
+  if (n <= 0) return;
+  text[n] = 0;
+  static const char kHex[] = "0123456789abcdef";
+  char uuid[40] = "uuid ";
+  for (int i = 0; i < 16; i++) {
+    uuid[5 + 2 * i] = kHex[g_cache.uuid[i] >> 4];
+    uuid[6 + 2 * i] = kHex[g_cache.uuid[i] & 15];
+  }
+  uuid[37] = '\n';
+  uuid[38] = 0;
+  if (strncmp(text, uuid, 38) != 0) {
+    logf("ikernel: %s is another cache's: the window server stays on the CPU", p);
+    return;
+  }
+  struct Word { uint64_t addr; uint32_t word; };
+  Word words[64];
+  int count = 0;
+  for (char* line = text + 38; *line && count < 64;) {
+    char* end;
+    uint64_t addr = strtoull(line, &end, 16);
+    if (end == line || *end != ' ') break;
+    char* word = end + 1;
+    uint64_t w = strtoull(word, &end, 16);
+    if (end == word || (*end != '\n' && *end != 0) || w > 0xFFFFFFFFull) break;
+    if (!vm::range_in_guest(addr, 4) || (addr & 3)) {
+      logf("ikernel: %s names %#llx, which is not the cache's code: nothing restored", p,
+           (unsigned long long)addr);
+      return;
+    }
+    words[count++] = {addr, static_cast<uint32_t>(w)};
+    line = *end ? end + 1 : end;
+  }
+  for (int i = 0; i < count; i++)
+    if (*reinterpret_cast<uint32_t*>(words[i].addr) != words[i].word &&
+        !vm::write_code(words[i].addr, &words[i].word, 4))
+      fatal("cache code at %#llx: %s", (unsigned long long)words[i].addr, strerror(errno));
+  logf("ikernel: %d words of the cache restored for the GPU (%s)", count, p);
 }
 
 constexpr uint32_t kSvcInsn = 0xD4001001u;           // svc #0x80
@@ -497,7 +531,9 @@ void map_shared_cache(const char* guest_dir) {
     map_cache_file(p, false);
   }
   closedir(d);
-  if (gpu::present()) restore_metal_paths();
+  if (gpu::present()) {
+    if (identity::phone()) restore_metal_compositor(); else restore_replaced_words(host);
+  }
   patch_shared_cache_fast_svc();
   make_dynamic_region(guest_dir);
   if (g_cache.dynamic_offset && g_cache.dynamic_size) {

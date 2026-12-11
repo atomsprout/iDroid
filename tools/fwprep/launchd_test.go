@@ -297,3 +297,55 @@ func TestWatchCachePatchesAreRefreshedOnce(t *testing.T) {
 		}
 	}
 }
+
+// What a cache's patches replaced is kept beside it, for the cache it was taken from; a word
+// kept by an earlier run stays, and a cache without a list of its own keeps nothing.
+func TestReplacedWordsAreKeptBesideTheCache(t *testing.T) {
+	dir := t.TempDir()
+	set := func(uuid string, words map[uint64]uint32) {
+		replaced.Lock()
+		replaced.uuid, replaced.words = uuid, words
+		replaced.Unlock()
+	}
+	read := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, restoreFile))
+		return string(b)
+	}
+	defer set("", map[uint64]uint32{})
+
+	set("", map[uint64]uint32{0x1000: 1})
+	if err := saveReplaced(dir); err != nil || read() != "" {
+		t.Fatalf("a cache without a list of its own: %v, %q", err, read())
+	}
+	set("aa", map[uint64]uint32{0x2000: 0x22, 0x1000: 0x11})
+	if err := saveReplaced(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(), "uuid aa\n1000 00000011\n2000 00000022\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	// A later run that patches one more place, and finds 0x1000 already patched by itself.
+	set("aa", map[uint64]uint32{0x3000: 0x33})
+	if err := saveReplaced(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(), "uuid aa\n1000 00000011\n2000 00000022\n3000 00000033\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	// The same address again: the file's word is the firmware's and stays.
+	set("aa", map[uint64]uint32{0x1000: 0x99})
+	if err := saveReplaced(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(), "uuid aa\n1000 00000011\n2000 00000022\n3000 00000033\n"; got != want {
+		t.Fatalf("the kept word was replaced: %q", got)
+	}
+	// Another cache in the same place: its words alone.
+	set("bb", map[uint64]uint32{0x1000: 0x44})
+	if err := saveReplaced(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(), "uuid bb\n1000 00000044\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
