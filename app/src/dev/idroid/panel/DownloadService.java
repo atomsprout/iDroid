@@ -113,6 +113,8 @@ public final class DownloadService extends Service {
                     if (wake.isHeld()) wake.release();
                     if (wifi.isHeld()) wifi.release();
                     stopForeground(STOP_FOREGROUND_REMOVE);
+                    // Refused the foreground, the progress was a plain notification: remove it too.
+                    getSystemService(NotificationManager.class).cancel(NOTIFICATION);
                     stopSelf();
                 });
             }
