@@ -1001,6 +1001,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
     case B_rmdir:
       if ((e = path::resolve(gstr(a[0]), false, hp))) { *out = Sys::fail(e); return true; }
       if (d::is_macos_sealed_host_path(hp)) { *out = Sys::fail(d::EROFS_); return true; }
+      if ((e = removal_access(hp))) { *out = Sys::fail(e); return true; }
       ILOG(kLoad, "rmdir %s by pid %d", hp, proc::self_pid());
       *out = host(rmdir(hp));
       return true;
@@ -1008,6 +1009,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       bool isat = n == B_unlinkat;
       if ((e = at(isat ? static_cast<int64_t>(a[0]) : d::AT_FDCWD_, a[isat ? 1 : 0], false, hp))) { *out = Sys::fail(e); return true; }
       if (d::is_macos_sealed_host_path(hp)) { *out = Sys::fail(d::EROFS_); return true; }
+      if ((e = removal_access(hp))) { *out = Sys::fail(e); return true; }
       bool rmd = isat && (a[2] & d::AT_REMOVEDIR_);
       if (rmd) ILOG(kLoad, "rmdir %s by pid %d", hp, proc::self_pid());
       *out = host(rmd ? rmdir(hp) : path::unlink_file(hp));

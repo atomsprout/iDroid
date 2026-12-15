@@ -65,6 +65,8 @@ void necp_reset(NecpReset how);
 // is absent or false; otherwise out gets its first string, or "true".
 bool entitlement(const char* guest_path, const char* key, char* out, size_t cap);
 
+int removal_access(char* host_path);
+
 // The device number of the volume a file is on (bsd_fs.cpp): what stat's st_dev, the
 // first word of an fsid (statfs, getattrlist) and dyld's file identities all are, one per
 // guest mount. By host path (resolved, as path::resolve leaves it) or descriptor; -1 when

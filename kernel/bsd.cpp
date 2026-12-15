@@ -1133,6 +1133,20 @@ std::atomic<int> g_ulock_waiters_lock{0};
 
 }  // namespace
 
+// The Android uid owns both names. Check the resolved guest parent with
+// effective credentials before removing a directory entry, including a symlink.
+int removal_access(char* host_path) {
+  if (proc::cred().euid == 0) return 0;
+  struct stat st;
+  if (lstat(host_path, &st) != 0) return d::err(errno);
+  char* slash = strrchr(host_path, '/');
+  if (!slash || slash == host_path) return 0;
+  *slash = 0;
+  int error = access_guest(host_path, W_OK | X_OK, true);
+  *slash = '/';
+  return error;
+}
+
 void reset_sync_after_fork() {
   bsd_aio::reset();
   memobj::reset_lock_after_fork();
