@@ -20,9 +20,9 @@ handler refuses, it refuses too.
 
 iDroid: reims-vgpu shows a surface's present to the window once the
 surface's writers have passed this point, not once they complete.
+
 Upstream-Status: Pending
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
 Signed-off-by: Everett <everettjf@live.com>
 ---
  crates/metal2vulkan-runtime/README.md         |  6 ++

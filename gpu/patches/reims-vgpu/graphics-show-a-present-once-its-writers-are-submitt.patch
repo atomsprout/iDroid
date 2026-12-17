@@ -36,9 +36,9 @@ past 16 ms.
 
 iDroid: gpu-host posts a swap's present without waiting for the render;
 needs metal2vulkan's submitted handler.
+
 Upstream-Status: Pending
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
 Signed-off-by: Everett <everettjf@live.com>
 ---
  .../src/core/platform/command.rs              |  10 ++
