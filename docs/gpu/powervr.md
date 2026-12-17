@@ -93,15 +93,21 @@ buffer with a video op still once it has finished: its video work runs off rt's 
 declines the picture and the panel link reads the surface's pages.
 
 Home Screen page drags on the Pixel 10 Pro (`input swipe 886 1860 194 1860 950`, eight a run,
-each run's frames from SurfaceFlinger's latency of the app's layer), **measured** 2026-12-16
-and 2026-12-17:
+each run's frames from SurfaceFlinger's latency of the app's layer), **measured** 2026-12-17, main
+and this change built from the same commit and booted in turn on the same phone:
 
 | Build | Runs | Frames a second | Frames past 16 ms | Swap to copy, median |
 | --- | --- | --- | --- | --- |
-| Before | 7 | 96 (91 to 101) | 18% | 11.2 ms |
-| Present at commit | 6 | 104 (94 to 109) | 12% | 4.4 ms |
+| main | 6 | 99 (93 to 103) | 16% | 11.6 ms |
+| Present at commit | 10 | 107 (104 to 110) | 10% | 4.4 ms |
 
-The widgets page (left of the Home Screen) went from about 65 to 71 to 73 frames a second. The
+The widgets page (left of the Home Screen) went from about 65 to 71 to 73 frames a second.
+Opening Settings and Photos from the Home Screen (five times each) and Settings' own scrolling
+measured the same as main, and a video in Safari played at its own 30 frames a second.
+
+A swap's present waits for its copy as long as the render's event would have been waited for, and
+the copy's 50 ms after it: with 50 ms alone, a frame that compiles new pipelines (an app's launch)
+outlasted it, and its surface was released a swap later. The
 frames still past 16 ms mostly come while the GPU is idle: the guest's CPU work for a frame
 (SpringBoard's main thread and backboardd's render thread, about 5.4 ms each) is what is left.
 
