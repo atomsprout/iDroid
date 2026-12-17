@@ -644,8 +644,8 @@ class Host {
           const auto result = gpulink::run_swap(
               [&] {
                 // No wait for the frame's render here: the device shows a present once the
-                // command buffers that write its surface are committed, and its one queue runs
-                // the window's copy after them (reims-vgpu's present.rs). Waiting for the
+                // command buffers that write its surface are submitted to the GPU, and its one
+                // queue runs the window's copy after them (reims-vgpu's present.rs). Waiting for the
                 // render's event as well held every frame for the GPU, the completion's post
                 // and this thread's wake in turn before the copy was even queued.
                 if (frame) frame->mark(FrameTrace::Ready);
