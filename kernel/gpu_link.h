@@ -85,9 +85,10 @@ enum Op : uint32_t {
 
   // One wait, one present and one release, in order. in[0..2] as kPresent,
   // in[3..5] as kEventWait and in[6..7] as kEventSignal. out[0] is SwapResult. A host whose
-  // device orders the window's copy after the surface's writers on the GPU (it shows a
-  // present once they are submitted) posts the present without waiting for the event, and
-  // waits for it only where it declines the picture, before the panel link reads the pages.
+  // device orders the window's copy after the frame on the GPU (it shows a present once the
+  // surface's writers and the command buffer that signals the event are submitted) posts the
+  // present with the event instead of waiting for it, and waits for it only where the device
+  // declines the picture, before the panel link reads the pages.
   // An older host returns kIOReturnUnsupported before touching any event.
   kSwap = 15,
 };

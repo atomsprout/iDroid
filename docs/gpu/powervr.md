@@ -95,6 +95,13 @@ finished: its video work runs off rt's queue), and
 `gpu-host` posts a swap's present at once, waiting for the render event only where the device
 declines the picture and the panel link reads the surface's pages.
 
+A writer names itself in the surface's writers only once rt schedules its buffer, and the guest's
+`CB_SUBMITTED` is posted from the same handler, so a compositor that commits and waits until
+submitted can swap before its writer is named; the present then found no writer and could copy
+the surface's last frame. So `gpu-host` hands the swap's render event and value to the present
+(`RgfxPresentSurfaceWait`), and the device also waits until a command buffer that signals the
+event to that value has been submitted, or the event reaches it, or the swap's own timeout passes.
+
 Home Screen page drags on the Pixel 10 Pro (`input swipe 886 1860 194 1860 950` and back, eight
 a run; SurfaceFlinger's latency of the app's layer read and cleared after each drag, the gaps
 between its frames within the drags summed up; the swap-to-copy medians from `gpu-host`'s frame-hint
@@ -107,7 +114,10 @@ on the same phone:
 | Present at submission | 12 | 111.7 (103.1 to 116.2) | 11.8% | 4.7 ms (4.2 to 5.7) |
 
 Releasing the present at its writers' commit, before rt's submitted handler existed, measured 4.4 ms
-from swap to copy: waiting for the submission costs a fraction of a millisecond.
+from swap to copy: waiting for the submission costs a fraction of a millisecond. Waiting for the
+frame's signal as well measured the same as without it, built from the same commit and booted in
+turn (a later, slower session on the same phone: 92.7 frames a second over 18 runs against 92.8
+over 6, 16.4% and 15.8% past 16 ms; 4.7 ms from swap to copy at the median).
 
 With the present released at its writers' commit, the widgets page (left of the Home Screen) went
 from about 65 to 71 to 73 frames a second, opening Settings and Photos from the Home Screen (five
