@@ -643,14 +643,21 @@ class Host {
           rp.scalars_out = 1;
           const auto result = gpulink::run_swap(
               [&] {
-                const bool ok = display_wait(fd, peer.get(), rq.in[3], rq.in[4], rq.in[5], &now) == kIOReturnSuccess;
+                // No wait for the frame's render here: the device shows a present once the
+                // command buffers that write its surface are committed, and its one queue runs
+                // the window's copy after them (reims-vgpu's present.rs). Waiting for the
+                // render's event as well held every frame for the GPU, the completion's post
+                // and this thread's wake in turn before the copy was even queued.
                 if (frame) frame->mark(FrameTrace::Ready);
-                return ok;
+                return true;
               },
               [&](uint64_t* copied) {
                 if (g_verbose) ready = trace_now_ms();
                 const bool ok = present(static_cast<uint32_t>(rq.in[0]), copied, rq.in[1], rq.in[2],
                                         frame ? &*frame : nullptr) == kIOReturnSuccess;
+                // The panel link reads the surface's pages where the device declined the
+                // picture: they hold the frame only once its render has finished.
+                if (!ok) display_wait(fd, peer.get(), rq.in[3], rq.in[4], rq.in[5], &now);
                 if (frame) frame->mark(FrameTrace::Returned);
                 return ok;
               },
