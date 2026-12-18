@@ -49,7 +49,8 @@ A wait's present of a surface with no device cache says it carries no
 generation (RGFX_PRESENT_WAIT_NO_GEN): the generation's place before the
 wait would read as generation 0, which fills a cache that holds none
 yet. The presents' lock reads no event: the highest value submitted is
-kept by share, and the event's listener sets the wait's flag.
+kept in the share itself, so it goes with the share and the presents
+that wait on it, and the event's listener sets the wait's flag.
 
 The present tests that held a writer until its completion hold the
 fake's submissions instead (World::hold_submissions), since the fake
@@ -83,11 +84,11 @@ Signed-off-by: Everett <everettjf@live.com>
  .../src/rt_platform/command.rs                | 133 +++++++-
  crates/reims-vgpu/src/graphics.rs             |  81 ++++-
  .../reims-vgpu/src/graphics/decode/cmdbuf.rs  |  11 +
- crates/reims-vgpu/src/graphics/decode/mod.rs  |  51 +++
- .../reims-vgpu/src/graphics/decode/shares.rs  |  10 +
- crates/reims-vgpu/src/graphics/present.rs     | 295 +++++++++++++++++-
- crates/reims-vgpu/src/graphics/tests.rs       | 172 +++++++++-
- 19 files changed, 846 insertions(+), 40 deletions(-)
+ crates/reims-vgpu/src/graphics/decode/mod.rs  |  51 ++++
+ .../reims-vgpu/src/graphics/decode/shares.rs  |  42 ++-
+ crates/reims-vgpu/src/graphics/present.rs     | 288 +++++++++++++++++-
+ crates/reims-vgpu/src/graphics/tests.rs       | 172 +++++++++--
+ 19 files changed, 870 insertions(+), 41 deletions(-)
 
 diff --git a/crates/reims-vgpu-graphics/cbindgen.toml b/crates/reims-vgpu-graphics/cbindgen.toml
 index 74dfbf8e2027dccc69a5b50305ec385f14704fb6..2b0d5e078aef6fd5857430c9bab0e51c0bd029fa 100644
@@ -607,7 +608,7 @@ index 37bfab434ecee67fb3a30901102ea4e0a955cf84..7b8993caa6cd23fc666902a1108ffa27
 +    }
  }
 diff --git a/crates/reims-vgpu/src/graphics.rs b/crates/reims-vgpu/src/graphics.rs
-index ff25047239e98a3f27a1e5f423202bd6b555d5a0..2792fc010eea67be61038cefe8cbd086927eccaf 100644
+index ff25047239e98a3f27a1e5f423202bd6b555d5a0..fa5014c25fcd2c63df28220f95e2517532a49e94 100644
 --- a/crates/reims-vgpu/src/graphics.rs
 +++ b/crates/reims-vgpu/src/graphics.rs
 @@ -61,6 +61,9 @@ use std::collections::HashMap;
@@ -719,7 +720,7 @@ index ff25047239e98a3f27a1e5f423202bd6b555d5a0..2792fc010eea67be61038cefe8cbd086
 +        presented: &Presented<P>,
 +        wait: RgfxPresentSurfaceWait,
 +    ) -> Option<present::SignalWait> {
-+        let (share, event) = decoder.present_signal(wait.event_obj_id)?;
++        let (submitted, event) = decoder.present_signal(wait.event_obj_id)?;
 +        if event.signaled_value() >= wait.value {
 +            return None;
 +        }
@@ -747,7 +748,7 @@ index ff25047239e98a3f27a1e5f423202bd6b555d5a0..2792fc010eea67be61038cefe8cbd086
 +            );
 +        }
 +        Some(present::SignalWait {
-+            share,
++            submitted,
 +            value: wait.value,
 +            reached,
 +            until,
@@ -772,7 +773,7 @@ index ff25047239e98a3f27a1e5f423202bd6b555d5a0..2792fc010eea67be61038cefe8cbd086
      }
  
 diff --git a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs b/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
-index 54d9324e3b5992dfb76ca6ea9ad8c66a63754c99..1b35a585704f4f707f1d9bf96f2c97a337fabdfe 100644
+index 54d9324e3b5992dfb76ca6ea9ad8c66a63754c99..063597ca7c84a39e2ed2d80158a2cc572f66db26 100644
 --- a/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/cmdbuf.rs
 @@ -166,6 +166,7 @@ use reims_vgpu_vulkan::core::sync::Mutex;
@@ -798,9 +799,9 @@ index 54d9324e3b5992dfb76ca6ea9ad8c66a63754c99..1b35a585704f4f707f1d9bf96f2c97a3
          op: RgfxOpEvent,
          mid: bool,
      ) -> RaiseResult<()> {
-+        if let Some(share) = self.shared.shares.share_of(op.event_obj_id) {
++        if let Some(submitted) = self.shared.shares.submitted_of(op.event_obj_id) {
 +            self.shared_signals.borrow_mut().push(SharedSignal {
-+                share,
++                submitted,
 +                value: op.value,
 +            });
 +        }
@@ -808,7 +809,7 @@ index 54d9324e3b5992dfb76ca6ea9ad8c66a63754c99..1b35a585704f4f707f1d9bf96f2c97a3
          let signals = events.signals.signals(self.sinks.signal.as_ref(), &fan_out);
          let at = signals.push(op.event_obj_id, op.value);
 diff --git a/crates/reims-vgpu/src/graphics/decode/mod.rs b/crates/reims-vgpu/src/graphics/decode/mod.rs
-index 9b849975334f3bf7476a7bf2a8ecd76fbae19981..83a053b9a6a5c0702cbcbb490ea5cfd5bb0eb994 100644
+index 9b849975334f3bf7476a7bf2a8ecd76fbae19981..f002b9b5c91db1dc4467ecc18251e14ee35fa69c 100644
 --- a/crates/reims-vgpu/src/graphics/decode/mod.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/mod.rs
 @@ -105,6 +105,7 @@ use std::ptr::NonNull;
@@ -871,10 +872,10 @@ index 9b849975334f3bf7476a7bf2a8ecd76fbae19981..83a053b9a6a5c0702cbcbb490ea5cfd5
 +    }
 +
 +    /// Shared event `obj_id` of the host's display, as a present's frame's signal waits on it
-+    /// ([`super::present::SignalWait`]): its share and the event, where it is a live shared event
-+    /// another id holds too.
-+    pub(crate) fn present_signal(&self, obj_id: u64) -> Option<(u64, P::SharedEvent)> {
-+        let share = self.shared.shares.share_of(obj_id)?;
++    /// ([`super::present::SignalWait`]): its share's submitted value and the event, where it is a
++    /// live shared event another id holds too.
++    pub(crate) fn present_signal(&self, obj_id: u64) -> Option<(Arc<AtomicU64>, P::SharedEvent)> {
++        let share = self.shared.shares.submitted_of(obj_id)?;
 +        let event = self
 +            .context_state(context_of(obj_id))?
 +            .with_live(obj_id, |entry| match &entry.handle {
@@ -898,28 +899,88 @@ index 9b849975334f3bf7476a7bf2a8ecd76fbae19981..83a053b9a6a5c0702cbcbb490ea5cfd5
          self.scheduled_at_doorbell.set(false);
          self.drain.get_mut().take();
 diff --git a/crates/reims-vgpu/src/graphics/decode/shares.rs b/crates/reims-vgpu/src/graphics/decode/shares.rs
-index d7333be6534d0ba739e4104940ceb79d625fa235..f5d6bd86ca1fe18617162847f09e3746ac8914e1 100644
+index d7333be6534d0ba739e4104940ceb79d625fa235..78a330848de03046e5c013b1e68325562cd77cd2 100644
 --- a/crates/reims-vgpu/src/graphics/decode/shares.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/shares.rs
-@@ -314,6 +314,16 @@ impl<P: Platform> Shares<P> {
+@@ -36,7 +36,7 @@
+ use std::collections::{HashMap, HashSet};
+ use std::mem::size_of;
+ use std::sync::Arc;
+-use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+ use std::time::Duration;
+ 
+ use reims_vgpu_graphics::wire::{
+@@ -98,6 +98,10 @@ struct Share<P: Platform> {
+     /// A context closed while it held the event and another hold was left: its value was not set
+     /// past every value then, so the last hold's going sets it.
+     released_late: bool,
++    /// The highest value a command buffer submitted to the GPU signals the event to
++    /// (`present`'s frame signal): the share's own, so it goes with the share and the presents
++    /// that wait on it.
++    submitted: Arc<AtomicU64>,
+ }
+ 
+ impl<P: Platform> Share<P> {
+@@ -188,6 +192,7 @@ impl<P: Platform> Shares<P> {
+                         holders: Vec::new(),
+                         names: Vec::new(),
+                         released_late: false,
++                        submitted: Arc::default(),
+                     },
+                 );
+                 state.by_obj.insert(obj_id, number);
+@@ -314,6 +319,18 @@ impl<P: Platform> Shares<P> {
          self.reached(obj_id, value);
      }
  
-+    /// The share `obj_id` holds, where it holds one: what tells the holders' ids of one host
-+    /// event apart from another's (`present`'s frame signal). Read with no lock where no event is
-+    /// shared.
-+    pub(crate) fn share_of(&self, obj_id: u64) -> Option<u64> {
++    /// The submitted value of the share `obj_id` holds, where it holds one: the one word every
++    /// holder's id of one host event reaches (`present`'s frame signal). Read with no lock where
++    /// no event is shared.
++    pub(crate) fn submitted_of(&self, obj_id: u64) -> Option<Arc<AtomicU64>> {
 +        if self.held.load(Ordering::Acquire) == 0 {
 +            return None;
 +        }
-+        self.state.lock().by_obj.get(&obj_id).copied()
++        let state = self.state.lock();
++        let share = state.shares.get(state.by_obj.get(&obj_id)?)?;
++        Some(Arc::clone(&share.submitted))
 +    }
 +
      /// Whether `obj_id` holds a named event (the tests' look).
      #[cfg(test)]
      pub(crate) fn holds(&self, obj_id: u64) -> bool {
+@@ -631,6 +648,29 @@ mod tests {
+         );
+     }
+ 
++    /// Every holder's id of an event reaches one submitted value, another event's another, and
++    /// the value goes with its share: nothing of a share forgotten is kept.
++    #[test]
++    fn a_share_s_submitted_value_is_its_holders_and_goes_with_it() {
++        let shares = Shares::<FakePlatform>::default();
++        assert!(shares.submitted_of(A).is_none(), "no event is shared");
++        shares.name(A, &event(), 5, sink().0);
++        assert!(shares.import(B, 5, sink().0, |_| 0).is_some());
++        shares.name(C, &event(), 6, sink().0);
++        let of_a = shares.submitted_of(A).unwrap();
++        of_a.fetch_max(3, Ordering::AcqRel);
++        assert_eq!(shares.submitted_of(B).unwrap().load(Ordering::Acquire), 3);
++        assert_eq!(shares.submitted_of(C).unwrap().load(Ordering::Acquire), 0);
++        let kept = Arc::downgrade(&of_a);
++        drop(of_a);
++        drop(shares.forget(A));
++        drop(shares.forget(B));
++        assert!(kept.upgrade().is_some(), "the name holds the share");
++        drop(shares.unname(5));
++        assert!(kept.upgrade().is_none(), "the value went with its share");
++        assert!(shares.submitted_of(A).is_none());
++    }
++
+     /// A name holds its event as a holder does: with every holder gone the name still makes an
+     /// event of it, as a Mac's port does, and its unname, the last hold's going, forgets it, so a
+     /// later import finds none. An event of one holder posts nothing.
 diff --git a/crates/reims-vgpu/src/graphics/present.rs b/crates/reims-vgpu/src/graphics/present.rs
-index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c331b5186 100644
+index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..addc9efbc0d6ba22697d3aff316cc0f6c2b65a17 100644
 --- a/crates/reims-vgpu/src/graphics/present.rs
 +++ b/crates/reims-vgpu/src/graphics/present.rs
 @@ -16,9 +16,43 @@
@@ -973,7 +1034,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
  use std::collections::{BTreeSet, HashMap, VecDeque};
  use std::fmt::Write as _;
 -use std::sync::Arc;
-+use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 +use std::sync::{Arc, Weak};
  use std::time::Duration;
  
@@ -1008,18 +1069,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      /// By queue id: the seqnos past `finished`'s whose failure the host posted at once, ahead of
      /// buffers before them that may still run ([`PresentQueue::failed_at_once`]): each is
      /// finished, and says nothing of the buffers before it. They go as `finished` passes them, or
-@@ -155,6 +197,10 @@ struct State<P: Platform> {
-     apart: HashMap<u64, BTreeSet<u64>>,
-     /// By display, display `i`'s at index `i`: its presents not yet shown, oldest first.
-     waiting: Vec<VecDeque<Waiting<P>>>,
-+    /// By share of a shared event: the highest value a command buffer submitted to the GPU
-+    /// signals it to, holding no video op ([`PresentQueue::submitted`]). A share's number is
-+    /// never given again, so its word stays until the device's reset.
-+    signalled: HashMap<u64, u64>,
-     /// By queue id: the poster onto its completion ring, through which what its submission ring
-     /// has published is read.
-     queues: HashMap<u64, CompletionPoster>,
-@@ -175,6 +221,8 @@ struct Waiting<P: Platform> {
+@@ -175,6 +217,8 @@ struct Waiting<P: Platform> {
      writers: Vec<RgfxSurfaceWriter>,
      /// The fill of its surface's device cache it waits for, where it asked one.
      fill: Option<FillWait>,
@@ -1028,14 +1078,15 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      /// When it was taken.
      taken: Taken,
      /// Its writer that finished last after its take, for its late-show line, where that line is
-@@ -184,6 +232,64 @@ struct Waiting<P: Platform> {
+@@ -184,6 +228,65 @@ struct Waiting<P: Platform> {
      fill_done: Option<MonoTime>,
  }
  
 +/// A present's wait for its frame's signal (the module doc, "The frame's signal").
 +pub(crate) struct SignalWait {
-+    /// The share of the shared event.
-+    pub(crate) share: u64,
++    /// The highest value a command buffer submitted to the GPU signals the event to, holding no
++    /// video op ([`PresentQueue::submitted`]): its share's own word, which goes with the share.
++    pub(crate) submitted: Arc<AtomicU64>,
 +    /// The value the frame signals.
 +    pub(crate) value: u64,
 +    /// Set once the event has reached the value, by its listener: the presents' lock reads no
@@ -1045,17 +1096,17 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
 +    pub(crate) until: MonoTime,
 +}
 +
-+/// A shared event signal of a command buffer, for [`PresentQueue::submitted`]: its share and the
-+/// value.
++/// A shared event signal of a command buffer, for [`PresentQueue::submitted`]: its share's
++/// submitted value, and the value it signals.
 +pub(crate) struct SharedSignal {
-+    pub(crate) share: u64,
++    pub(crate) submitted: Arc<AtomicU64>,
 +    pub(crate) value: u64,
 +}
 +
 +/// Whether the present's signal wait `s` holds it no more: a buffer submitted signals its event
-+/// to the value or past (`signalled`), the event has reached it, or its deadline passed by `now`.
-+fn signal_done(signalled: &HashMap<u64, u64>, s: &SignalWait, now: Option<MonoTime>) -> bool {
-+    signalled.get(&s.share).is_some_and(|v| *v >= s.value)
++/// to the value or past, the event has reached it, or its deadline passed by `now`.
++fn signal_done(s: &SignalWait, now: Option<MonoTime>) -> bool {
++    s.submitted.load(Ordering::Acquire) >= s.value
 +        || s.reached.load(Ordering::Acquire)
 +        || now.is_some_and(|now| now >= s.until)
 +}
@@ -1093,14 +1144,13 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
  impl<P: Platform> PresentQueue<P> {
      /// The presents of the displays `presented` shows, display `i` by `presented[i]`.
      pub(crate) fn new(presented: Vec<Arc<Presented<P>>>) -> Self {
-@@ -192,11 +298,14 @@ impl<P: Platform> PresentQueue<P> {
+@@ -192,11 +295,13 @@ impl<P: Platform> PresentQueue<P> {
              presented,
              state: Mutex::new(State {
                  finished: HashMap::new(),
 +                submitted: HashMap::new(),
                  apart: HashMap::new(),
                  waiting,
-+                signalled: HashMap::new(),
                  queues: HashMap::new(),
                  late: Late::default(),
              }),
@@ -1108,7 +1158,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
          }
      }
  
-@@ -235,6 +344,42 @@ impl<P: Platform> PresentQueue<P> {
+@@ -235,6 +340,41 @@ impl<P: Platform> PresentQueue<P> {
          seen.push_back((seqno, now));
      }
  
@@ -1129,11 +1179,10 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
 +        if poster.stale() {
 +            return;
 +        }
-+        // The most each share was signalled to: a word a share for the device's life (a share's
-+        // number is never given again), and no event read on this thread.
-+        for SharedSignal { share, value } in signals {
-+            let at = state.signalled.entry(share).or_insert(0);
-+            *at = (*at).max(value);
++        // The most each share was signalled to, in the share's own word, under the presents'
++        // lock so a present taken meanwhile sees it: no event is read on this thread.
++        for SharedSignal { submitted, value } in signals {
++            submitted.fetch_max(value, Ordering::AcqRel);
 +        }
 +        if !(state.finished)
 +            .get(&queue)
@@ -1151,7 +1200,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      /// The command buffer at `seqno` of queue `queue`, whose walk began at `walked`, is committed
      /// to rt now: where the late-show lines are on, both are kept until it finishes, for the line
      /// of a present it is the last writer of (the module doc).
-@@ -302,6 +447,7 @@ impl<P: Platform> PresentQueue<P> {
+@@ -302,6 +442,7 @@ impl<P: Platform> PresentQueue<P> {
          answer: PresentAnswer,
          writers: Vec<RgfxSurfaceWriter>,
          fill: Option<FillWait>,
@@ -1159,7 +1208,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      ) {
          let Some(presented) = self.presented.get(display) else {
              return;
-@@ -316,6 +462,7 @@ impl<P: Platform> PresentQueue<P> {
+@@ -316,6 +457,7 @@ impl<P: Platform> PresentQueue<P> {
                  answer,
                  writers,
                  fill,
@@ -1167,7 +1216,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
                  taken,
                  last: None,
                  fill_done: None,
-@@ -344,6 +491,7 @@ impl<P: Platform> PresentQueue<P> {
+@@ -344,6 +486,7 @@ impl<P: Platform> PresentQueue<P> {
                  answer,
                  writers: Vec::new(),
                  fill: None,
@@ -1175,7 +1224,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
                  taken,
                  last: None,
                  fill_done: None,
-@@ -367,6 +515,41 @@ impl<P: Platform> PresentQueue<P> {
+@@ -367,6 +510,41 @@ impl<P: Platform> PresentQueue<P> {
          drop(gone);
      }
  
@@ -1217,7 +1266,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      /// A fill of a device cache finished: the presents at the front waiting for nothing more are
      /// shown. Where the late-show lines are on, each present whose fill is done is seen so now,
      /// where it was not before.
-@@ -432,10 +615,13 @@ impl<P: Platform> PresentQueue<P> {
+@@ -432,10 +610,13 @@ impl<P: Platform> PresentQueue<P> {
                  }
              }
          }
@@ -1235,17 +1284,15 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
              }
          }
          if state.waits() {
-@@ -550,7 +736,9 @@ impl<P: Platform> PresentQueue<P> {
+@@ -550,6 +731,7 @@ impl<P: Platform> PresentQueue<P> {
          let waiting = {
              let mut state = self.state.lock();
              state.finished.clear();
 +            state.submitted.clear();
              state.apart.clear();
-+            state.signalled.clear();
              state.queues.clear();
              state.late = Late::default();
-             (state.waiting.iter_mut())
-@@ -573,6 +761,7 @@ impl<P: Platform> PresentQueue<P> {
+@@ -573,6 +755,7 @@ impl<P: Platform> PresentQueue<P> {
      fn forget(&self, gone: impl Fn(u64) -> bool) {
          let mut state = self.state.lock();
          state.finished.retain(|&q, _| !gone(q));
@@ -1253,7 +1300,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
          state.apart.retain(|&q, _| !gone(q));
          state.late.seen.retain(|&q, _| !gone(q));
          state.late.walks.retain(|&q, _| !gone(q));
-@@ -591,10 +780,13 @@ impl<P: Platform> PresentQueue<P> {
+@@ -591,8 +774,10 @@ impl<P: Platform> PresentQueue<P> {
      fn show_ready(&self, state: &mut State<P>) -> Vec<Arc<DisplayHold>> {
          let mut gone = Vec::new();
          let now = late_lines().then(|| self.now()).flatten();
@@ -1263,11 +1310,8 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
 +            submitted,
              apart,
              waiting,
-+            signalled,
              late,
-             ..
-         } = state;
-@@ -603,11 +795,8 @@ impl<P: Platform> PresentQueue<P> {
+@@ -603,11 +788,8 @@ impl<P: Platform> PresentQueue<P> {
              loop {
                  let ready = presents.front().is_some_and(|front| {
                      front.fill.as_ref().is_none_or(FillWait::done)
@@ -1276,12 +1320,12 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
 -                            (finished.get(queue)).is_some_and(|&done| done >= w.seqno)
 -                                || (apart.get(queue)).is_some_and(|a| a.contains(&w.seqno))
 -                        })
-+                        && (front.signal.as_ref()).is_none_or(|s| signal_done(signalled, s, clock))
++                        && (front.signal.as_ref()).is_none_or(|s| signal_done(s, clock))
 +                        && (front.writers.iter()).all(|w| written(finished, submitted, apart, w))
                  });
                  if !ready {
                      break;
-@@ -637,6 +826,11 @@ impl<P: Platform> PresentQueue<P> {
+@@ -637,6 +819,11 @@ impl<P: Platform> PresentQueue<P> {
                  gone.extend(presented.show(shown.shows, shown.color, shown.answer, shown.taken));
              }
          }
@@ -1293,7 +1337,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
          gone
      }
  
-@@ -647,6 +841,46 @@ impl<P: Platform> PresentQueue<P> {
+@@ -647,6 +834,46 @@ impl<P: Platform> PresentQueue<P> {
      }
  }
  
@@ -1340,7 +1384,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
  impl<P: Platform> State<P> {
      /// Whether a present of any display waits.
      fn waits(&self) -> bool {
-@@ -1430,7 +1664,7 @@ mod tests {
+@@ -1430,7 +1657,7 @@ mod tests {
  
      use super::{
          Answer, Cut, Drawing, FillSeen, Handled, LATE_LEAST, LastWriter, Late, LetGo,
@@ -1349,7 +1393,7 @@ index 714a6ed37ca341a4c9824c03d88552f1a7a53c45..b70caa62195ab0a2d559419aa88ea11c
      };
  
      /// The device's grid's period, a refresh's length.
-@@ -1485,6 +1719,39 @@ mod tests {
+@@ -1485,6 +1712,39 @@ mod tests {
          Hidden,
      }
  
