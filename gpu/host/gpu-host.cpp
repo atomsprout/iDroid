@@ -641,7 +641,8 @@ class Host {
             frame.emplace(say, record_now_ns, "swap", static_cast<uint32_t>(rq.in[0]), rq.in[1],
                           rq.in[3], rq.in[4], rq.in[6], rq.in[7]);
           rp.scalars_out = 1;
-          const auto result = gpulink::run_swap(
+          bool unwaited = false;
+          auto result = gpulink::run_swap(
               [&] {
                 // No wait for the frame's render here: the device shows a present once the
                 // command buffers that write its surface, and the one that signals the render's
@@ -663,11 +664,13 @@ class Host {
                 signal.timeout_ms = static_cast<uint32_t>(rq.in[5]);
                 const bool ok = present(static_cast<uint32_t>(rq.in[0]), copied, rq.in[1], rq.in[2],
                                         frame ? &*frame : nullptr,
-                                        static_cast<int>(rq.in[5]) + kPresentDrawnMs,
+                                        static_cast<int>(std::min<uint64_t>(rq.in[5], kSwapWaitMaxMs)) +
+                                            kPresentDrawnMs,
                                         signal.event_obj_id ? &signal : nullptr) == kIOReturnSuccess;
                 // The panel link reads the surface's pages where the device declined the
                 // picture: they hold the frame only once its render has finished.
-                if (!ok) display_wait(fd, peer.get(), rq.in[3], rq.in[4], rq.in[5], &now);
+                if (!ok)
+                  unwaited = display_wait(fd, peer.get(), rq.in[3], rq.in[4], rq.in[5], &now) != kIOReturnSuccess;
                 if (frame) frame->mark(FrameTrace::Returned);
                 return ok;
               },
@@ -675,6 +678,9 @@ class Host {
                 if (g_verbose) copied_at = trace_now_ms();
                 return display_signal(rq.in[6], rq.in[7]) == kIOReturnSuccess;
               });
+          // A declined picture whose render's wait failed is the failed wait it was before the
+          // present went first: the kernel logs it and presents on its own.
+          if (result == gpulink::SwapResult::Panel && unwaited) result = gpulink::SwapResult::WaitFailed;
           rp.out[0] = static_cast<uint64_t>(result);
           // Read -v's end before any log write and finish the frame trace before the -v
           // summary, so neither log's formatting is charged to a release interval.
@@ -3590,8 +3596,9 @@ class Host {
     return true;
   }
 
-  // `signal`, where given, goes after the generation (0 where the surface is not in place, which
-  // asks for no fill).
+  // `signal`, where given, goes after the generation's place, and says so where the surface is
+  // not in place and has none (RGFX_PRESENT_WAIT_NO_GEN): a generation of 0 would still fill a
+  // cache that holds none yet.
   uint64_t post_present(uint32_t surface, const RgfxPresentSurfaceWait* signal = nullptr) {  // present_lock_ held
     struct {
       RgfxPresentSurface show;
@@ -3617,7 +3624,10 @@ class Host {
       }
     }
     uint64_t seqno = 0;
-    if (signal) message.signal = *signal;
+    if (signal) {
+      message.signal = *signal;
+      if (!cached) message.signal.flags |= RGFX_PRESENT_WAIT_NO_GEN;
+    }
     const size_t size = signal ? sizeof message : cached ? RGFX_PRESENT_SURFACE_WAIT_OFFSET : sizeof message.show;
     post(ControlMessage{reinterpret_cast<const uint8_t*>(&message), size},
          0, nullptr, &seqno, [] { return false; });
@@ -3777,6 +3787,7 @@ class Host {
   DisplayOut* display_out_ = nullptr;  // --display: where presented surfaces go
   static constexpr uint32_t kPresentCopied = 0x49444350;  // IDCP, CompleteAnswer::android_copy_notice
   static constexpr int kPresentDrawnMs = 50;  // how long a present waits for its picture
+  static constexpr uint64_t kSwapWaitMaxMs = 60000;  // the most of a swap's wait a present adds to it
   static constexpr int kHiddenPresentWaitMs = 500;  // paces backgrounded-app presents to ~2 Hz while keeping panel-link fallback alive
   std::atomic<uint64_t> presents_not_drawn_{0};
   FrameHint frame_hint_{say};  // the host's part of each frame, for Android's performance hints
