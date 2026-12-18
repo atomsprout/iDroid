@@ -33,10 +33,10 @@ Signed-off-by: Everett <everettjf@live.com>
  5 files changed, 139 insertions(+), 1 deletion(-)
 
 diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
-index 6ff5e455ffbd9820c66a66a0b06cf7b5159cca02..dc5fe87a4b3ecc979405e8cfa211f4f4f2458ca1 100644
+index 167cafb99a4f90ca7b0c54d9e3c1d11bc16da8d0..4b8ab2f85d43077f2384b7999416d58b4600772b 100644
 --- a/crates/metal2vulkan-runtime/README.md
 +++ b/crates/metal2vulkan-runtime/README.md
-@@ -3932,6 +3932,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
+@@ -3944,6 +3944,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
    after its writer there is not told apart from that order (its busy command buffers ran 16.6
    falling to 10.8 ms, short of the 20 ms aimed at). The room above follows the 5300M's order, which
    these two GPUs alone were measured for: where Macs differ, the runtime takes the faster.
@@ -50,7 +50,7 @@ index 6ff5e455ffbd9820c66a66a0b06cf7b5159cca02..dc5fe87a4b3ecc979405e8cfa211f4f4
    group or for room; a command buffer that presents a drawable is never held, and is scheduled once
    its submission has passed `vkQueueSubmit2` (see "Presenting"). One that waits for an event's value
 diff --git a/crates/metal2vulkan-runtime/src/command.rs b/crates/metal2vulkan-runtime/src/command.rs
-index 1173c807923a580e2e96a9e8fd4a81a99f81cd2e..62fab7d28aaf5574d2ff78502794e30848c77e80 100644
+index 7ddd2461b433da79454684d06f5b65bc66ec081c..38f0c86683dd6e7e749304c8a2ed29bdfb371451 100644
 --- a/crates/metal2vulkan-runtime/src/command.rs
 +++ b/crates/metal2vulkan-runtime/src/command.rs
 @@ -602,6 +602,9 @@ pub(crate) struct Segment {
@@ -102,7 +102,7 @@ index 1173c807923a580e2e96a9e8fd4a81a99f81cd2e..62fab7d28aaf5574d2ff78502794e308
      /// `addCompletedHandler:`: runs on the completion thread once the command buffer has
      /// completed or ended, after its scheduled handlers. The device has one completion thread,
      /// which runs the completed handlers and listeners of all its queues in turn, so a wait in one
-@@ -3075,6 +3103,25 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
+@@ -3079,6 +3107,25 @@ pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
      drop(running);
  }
  
@@ -244,10 +244,10 @@ index 112a04aae9bb84274d24cb676fbd3b3ed9c25914..a380ab8d4275dd824d7e1dba2a8fbb4b
      /// the copy and of the buffer it copied, each as runs of one value, `(value, count)`.
      type WaitSplit = (bool, Vec<(u8, usize)>, Vec<(u8, usize)>);
 diff --git a/crates/metal2vulkan-runtime/src/tests/labels.rs b/crates/metal2vulkan-runtime/src/tests/labels.rs
-index 0dbbbad9d4ed21100d159848355ed1a5c21b2fa7..1e97ff19de198aa5264ce7f9d7254fce6acc7ffc 100644
+index 326b5755564ab8896096628d3e337a7f73f5c441..a77aee7c68bfcecd66ef9b6fb832333987e168e0 100644
 --- a/crates/metal2vulkan-runtime/src/tests/labels.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/labels.rs
-@@ -203,6 +203,7 @@ labels! {
+@@ -204,6 +204,7 @@ labels! {
      CommandContract = "command_contract",
      CommandCrossQueueOrder = "command_cross_queue_order",
      CommandEmpty = "command_empty",
