@@ -27,7 +27,10 @@ static int check(const uint8_t *bytes, size_t row, uint8_t expected, const char 
   return 0;
 }
 
-static int render(IOSurfaceRef surface, BOOL alias) {
+enum Case { Released, Live, PlaneSizes, UnknownUsage };
+
+static int render(IOSurfaceRef surface, enum Case test) {
+  BOOL alias = test == Live || test == PlaneSizes;
   @autoreleasepool {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
@@ -37,7 +40,8 @@ static int render(IOSurfaceRef surface, BOOL alias) {
     desc.usage = MTLTextureUsageShaderRead;
     id<MTLTexture> alpha = alias ? [device newTextureWithDescriptor:desc iosurface:surface plane:1] : nil;
     desc.pixelFormat = (MTLPixelFormat)550;
-    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    desc.usage = test == UnknownUsage ? MTLTextureUsageUnknown
+                                      : MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
     id<MTLTexture> color = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
     id<MTLBuffer> out = [device newBufferWithLength:Row * H options:MTLResourceStorageModeShared];
     if (!queue || !color || (alias && (!alpha || !out))) return 1;
@@ -68,21 +72,44 @@ static int render(IOSurfaceRef surface, BOOL alias) {
   return 0;
 }
 
+static int run(enum Case test) {
+  NSMutableDictionary *props = [@{(id)kIOSurfacePixelFormat: @(0x62336138),
+                                  (id)kIOSurfacePlaneInfo: @[plane(4), plane(1)]} mutableCopy];
+  if (test != PlaneSizes) {
+    props[(id)kIOSurfaceWidth] = @(W);
+    props[(id)kIOSurfaceHeight] = @(H);
+  }
+  IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)props);
+  if (!surface) return 1;
+  int failed = render(surface, test);
+  if (!failed && !IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL)) {
+    if (test == UnknownUsage) {
+      // Unknown includes ShaderWrite, so it still uses the storage image.
+      // Check the colour write reached the surface, even with a proxy texture.
+      const uint32_t *rgb = IOSurfaceGetBaseAddressOfPlane(surface, 0);
+      failed = !rgb || !rgb[0];
+    } else {
+      failed = check(IOSurfaceGetBaseAddressOfPlane(surface, 1), IOSurfaceGetBytesPerRowOfPlane(surface, 1),
+                     255, "IOSurface");
+    }
+    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+  } else {
+    failed = 1;
+  }
+  CFRelease(surface);
+  return failed;
+}
+
 int main(void) {
   @autoreleasepool {
-    for (int alias = 0; alias <= 1; ++alias) {
-      NSDictionary *props = @{(id)kIOSurfaceWidth: @(W), (id)kIOSurfaceHeight: @(H),
-                              (id)kIOSurfacePixelFormat: @(0x62336138),
-                              (id)kIOSurfacePlaneInfo: @[plane(4), plane(1)]};
-      IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)props);
-      if (!surface || render(surface, alias)) return 1;
-      if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL)) return 1;
-      int failed = check(IOSurfaceGetBaseAddressOfPlane(surface, 1), IOSurfaceGetBytesPerRowOfPlane(surface, 1),
-                         255, "IOSurface");
-      IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
-      CFRelease(surface);
-      if (failed) return 1;
+    int failed = 0;
+    for (enum Case test = Released; test <= UnknownUsage; ++test) {
+      if (run(test)) {
+        printf("metalxr: failed case %d\n", test);
+        failed = 1;
+      }
     }
+    if (failed) return 1;
     puts("metalxr: done");
     return 0;
   }
