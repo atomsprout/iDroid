@@ -38,7 +38,7 @@ index 53578e41af297ccc48b16b0304a40e24cefa6b40..42b5498d17bb60cdb5662a0c865e0ccb
    `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
    format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..8d6ae6efd5fc213c65825646f7cb6654324f2287 100644
+index bffb1de1803195357c9261feab154eafbb2378a3..a04c2068ffac6ee2ac3f2a04bb1d51568fc1e6d7 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -324,7 +324,7 @@ struct Planes {
@@ -59,7 +59,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..8d6ae6efd5fc213c65825646f7cb6654
  /// they lie in place for its reads, as a texture's that never renders do, and take no store
  /// ([`Planes`]'s `unstored`).
  fn linear_stores(core: &Core, planes: [PixelFormat; 2]) -> bool {
-@@ -10069,8 +10069,9 @@ impl Buffer {
+@@ -10062,8 +10062,9 @@ impl Buffer {
      /// action is `Load`, and its end stores it into the planes by one dispatch of the runtime's
      /// store kernel (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes by
      /// Metal's rule, through each plane's storage view: such a texture's planes are made for
@@ -71,7 +71,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..8d6ae6efd5fc213c65825646f7cb6654
      /// without storage, as those of a texture that never renders are, so they lie in place for its
      /// reads where that tiling takes them, and a pass into it is refused
      /// ([`YCbCrPlanesGap::LinearStorage`]). A copy of its bytes ([`Texture::get_bytes`],
-@@ -10162,11 +10163,13 @@ impl Buffer {
+@@ -10155,11 +10156,13 @@ impl Buffer {
          // at that use.
          let renders =
              renders_planes(pf) && !odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
