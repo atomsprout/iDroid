@@ -10,15 +10,25 @@ the alpha rows when reconciling separate plane views after an encoder.
 Signed-off-by: Everett <everettjf@live.com>
 Upstream-Status: Pending
 ---
- crates/reims-vgpu/src/graphics/decode/mod.rs  | 25 +++++++++++++------
- .../src/graphics/decode/surface_shapes.rs     | 23 +++++++++++++++++
- 2 files changed, 41 insertions(+), 7 deletions(-)
+ crates/reims-vgpu/src/graphics/decode/mod.rs  | 28 +++++---
+ .../src/graphics/decode/surface_cache.rs      |  3 +
+ .../src/graphics/decode/surface_shapes.rs     | 64 ++++++++++++++++++-
+ 3 files changed, 86 insertions(+), 9 deletions(-)
 
 diff --git a/crates/reims-vgpu/src/graphics/decode/mod.rs b/crates/reims-vgpu/src/graphics/decode/mod.rs
-index 8dfb6b082954efd2918ae4f3bac1c302230fe6e1..38b01c72274d0dec5e85fb2e302430d08f8e1348 100644
+index 8dfb6b082954efd2918ae4f3bac1c302230fe6e1..90d5a4b17843bfec8f9b617b4ff2a5df3ed5fb50 100644
 --- a/crates/reims-vgpu/src/graphics/decode/mod.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/mod.rs
-@@ -6308,13 +6308,24 @@ impl<P: Platform> GraphicsDecoder<P> {
+@@ -6174,7 +6174,7 @@ impl<P: Platform> GraphicsDecoder<P> {
+                 // In the per-shape form a texture over a cache is a view of its shape's image
+                 // (`surface_shapes`).
+                 let shaped =
+-                    self.shaped_surface_texture(device, &m, span.map(|(at, _)| at), &info)?;
++                    self.shaped_surface_texture(device, &m, span.map(|(at, _)| at), &info, &plane)?;
+                 // Over a device cache laid out at the GPU's pitch the texture lies at the same
+                 // byte of the same row of its plane in the cache, its rows at the cache's pitch
+                 // (`surface_cache::Repitched`); one past its plane's texels there lies over the
+@@ -6308,13 +6308,25 @@ impl<P: Platform> GraphicsDecoder<P> {
                          // One that is no view of a shape's image lies over the buffer, or the
                          // wide home its writes are copied into the buffer from.
                          entry.over_cache = shape.is_none() && self.over_cache_of(m.buffer_obj_id);
@@ -34,7 +44,8 @@ index 8dfb6b082954efd2918ae4f3bac1c302230fe6e1..38b01c72274d0dec5e85fb2e302430d0
 +                        let mut start = at.0;
 +                        let mut length = at.1.saturating_mul(u64::from(m.desc.height));
 +                        if u64::from(m.desc.pixel_format) == surface_shapes::XR10_TWO_PLANE
-+                            && let Some(f) = plane.facts.filter(|f| f.plane_count == 2)
++                            && plane.plane == 0
++                            && let Some(f) = plane.facts.filter(|f| f.plane_count >= 2)
 +                        {
 +                            start = at.0.min(f.chroma_offset);
 +                            let alpha = f
@@ -50,24 +61,79 @@ index 8dfb6b082954efd2918ae4f3bac1c302230fe6e1..38b01c72274d0dec5e85fb2e302430d0
                          entry.laid_use = laid_use;
                          entry.shape = shape;
                          entry.over_view = matches!(wide, Some((_, true)));
+diff --git a/crates/reims-vgpu/src/graphics/decode/surface_cache.rs b/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
+index 411add216df893996afa998cc361a5406a6b432d..8328c147085f792eba525b6bb5b64aab5dee934d 100644
+--- a/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
++++ b/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
+@@ -9293,6 +9293,8 @@ pub(crate) type HoldWake = Arc<dyn Fn(u64) + Send + Sync>;
+ /// generation as its block's header holds it, `None` where the header is not at hand.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) struct InPlaceAsk {
++    /// Share an existing image, but use the buffer on a miss.
++    pub(crate) reuse_only: bool,
+     pub(crate) usage: u64,
+     pub(crate) generation: Option<u64>,
+ }
+@@ -10411,6 +10413,7 @@ impl<P: Platform> Caches<P> {
+         match self.lock().find_shape(block, &key) {
+             None => return None,
+             Some(Some(found)) => return Some(found),
++            Some(None) if ask.reuse_only => return None,
+             Some(None) => {}
+         }
+         // A video cache's plane takes its surface's ([`exported`]).
 diff --git a/crates/reims-vgpu/src/graphics/decode/surface_shapes.rs b/crates/reims-vgpu/src/graphics/decode/surface_shapes.rs
-index 35cb244f094135fe993a32aa9f498807695e2901..98eeca7a53f02e31205a752f697877a6d3949765 100644
+index 35cb244f094135fe993a32aa9f498807695e2901..c0b42953a28b951ae343225ce959068c9b76c062 100644
 --- a/crates/reims-vgpu/src/graphics/decode/surface_shapes.rs
 +++ b/crates/reims-vgpu/src/graphics/decode/surface_shapes.rs
-@@ -457,6 +457,12 @@ impl<P: Platform> GraphicsDecoder<P> {
+@@ -282,6 +282,7 @@ impl<P: Platform> GraphicsDecoder<P> {
+         m: &RgfxTextureFromIOSurface,
+         block: Option<u64>,
          info: &PixelFormatInfo,
-     ) -> Option<ShapeKey> {
-         let d = &m.desc;
-+        // Blitting a shape copies only the colour words of XR10. Let the runtime
-+        // use both planes over the buffer unless storage use requires an image
-+        // (the buffer creator rejects ShaderWrite, including Unknown usage).
-+        if u64::from(d.pixel_format) == XR10_TWO_PLANE && !takes_storage(m) {
-+            return None;
-+        }
-         let one = |n: u32| n <= 1;
-         let plain = u64::from(d.texture_type) == TEXTURE_TYPE_2D
-             && one(d.mipmap_level_count)
-@@ -547,6 +553,9 @@ pub(super) fn move_usage(image_format: u64, usage: u64, formats: &[u64]) -> Opti
++        surface: &super::SurfacePlane,
+     ) -> RaiseResult<Option<(P::Texture, ShapeUse)>> {
+         let caches = &self.surface_caches;
+         let Some(block) = block.filter(|&block| caches.shaped() && caches.has(block)) else {
+@@ -314,7 +315,25 @@ impl<P: Platform> GraphicsDecoder<P> {
+             true => caches.writable_plane(&self.platform, device, block, &key, usage),
+             false => None,
+         };
++        // Share a matching image first: an XR10 storage writer keeps its alpha
++        // there while live. A shape blit only copies the colour words. On a
++        // miss use the two-plane buffer creator for plain read/render uses
++        // only. Unknown, ShaderWrite and BlockWritesOnly require a shape.
+         let ask = InPlaceAsk {
++            reuse_only: pixel_format == XR10_TWO_PLANE
++                && usage != 0
++                && usage & !PLAIN_USAGE == 0
++                && surface.plane == 0
++                && surface.facts.is_some_and(|f| {
++                    let Some(ObjHandle::Buffer(buffer)) = self.named(m.buffer_obj_id) else {
++                        return false;
++                    };
++                    f.plane_count >= 2
++                        && f.chroma_bytes_per_row >= key.width
++                        && f.chroma_offset
++                            .saturating_add(f.chroma_bytes_per_row.saturating_mul(key.height))
++                            <= buffer.length()
++                }),
+             usage,
+             generation: surface_cache::cpu_generation(&self.shared.region, block),
+         };
+@@ -354,7 +373,11 @@ impl<P: Platform> GraphicsDecoder<P> {
+             let key = key.as_storage();
+             let image = TextureDesc { usage: 0, ..image };
+             // A storage shape serves every texture of its extent: the Unknown usage in place too.
+-            let ask = InPlaceAsk { usage: 0, ..ask };
++            let ask = InPlaceAsk {
++                reuse_only: false,
++                usage: 0,
++                ..ask
++            };
+             let Some(storage) = caches.shape(&self.platform, device, block, key, (&image, ask))
+             else {
+                 return unshaped(|_| {});
+@@ -547,6 +570,9 @@ pub(super) fn move_usage(image_format: u64, usage: u64, formats: &[u64]) -> Opti
      takes(flagged).then_some(flagged)
  }
  
@@ -77,24 +143,60 @@ index 35cb244f094135fe993a32aa9f498807695e2901..98eeca7a53f02e31205a752f697877a6
  /// Whether the texture `m` asks takes storage (`shapes`, "The shape"), and so may be written
  /// where it is bound: its usage is Unknown or holds `ShaderWrite` or `ShaderAtomic`.
  fn takes_storage(m: &RgfxTextureFromIOSurface) -> bool {
-@@ -733,6 +742,20 @@ mod tests {
+@@ -733,6 +759,40 @@ mod tests {
          assert_eq!(r.dec.decode(&r.device, &message).unwrap(), Ok(()));
      }
  
 +    #[test]
-+    fn xr10_keeps_a_shape_only_for_storage_usage() {
-+        for usage in [0, 1, 2, 5, 7] {
++    fn xr10_uses_both_planes_only_for_plain_requests_on_plane_zero() {
++        use super::super::surface_cache::tests::with_facts;
++        use zerocopy::{FromBytes as _, IntoBytes as _};
++        for (usage, plane, offset, shaped) in [
++            (0, 0, Some(1024), true),
++            (1, 0, Some(1024), false),
++            (2, 0, Some(1024), true),
++            (4, 0, Some(1024), false),
++            (5, 0, Some(1024), false),
++            (7, 0, Some(1024), true),
++            (0x10005, 0, Some(1024), true),
++            (1, 1, Some(1024), true),
++            (5, 0, None, true),
++            (5, 0, Some(u64::MAX - 1), true),
++        ] {
 +            let (mut r, made) = shaped_made();
-+            let message = surface_texture_as(21, 10, 550, (32, 8), (usage, 0));
-+            assert_eq!(r.dec.decode(&r.device, &message).unwrap(), Ok(()));
-+            if matches!(usage, 0 | 2 | 7) {
-+                assert_eq!(*made.lock(), [(550, 0)], "usage {usage}");
-+            } else {
-+                assert!(made.lock().is_empty(), "usage {usage}");
++            let bytes = surface_texture_as(21, 10, 550, (32, 8), (usage, 0));
++            let mut m = RgfxTextureFromIOSurface::read_from_bytes(&bytes).unwrap();
++            m.plane = plane;
++            m.offset = u64::from(plane) * 1024;
++            let mut message = m.as_bytes().to_vec();
++            if let Some(at) = offset {
++                message = with_facts(message, (32, 8), (at, 128));
 +            }
++            assert_eq!(r.dec.decode(&r.device, &message).unwrap(), Ok(()));
++            assert_eq!(
++                !made.lock().is_empty(),
++                shaped,
++                "usage {usage} plane {plane}"
++            );
 +        }
 +    }
 +
      /// [`texture`], and the image of its shape, which its view is of.
      fn texture_image(r: &mut Rig, obj_id: u64, format: u32, size: (u32, u32)) -> u64 {
          texture_as_image(r, obj_id, format, size, 1)
+@@ -7807,6 +7867,7 @@ mod tests {
+                         };
+                         let image = shape_image_desc(80, &key);
+                         let ask = InPlaceAsk {
++                            reuse_only: false,
+                             usage: 0x3,
+                             generation: None,
+                         };
+@@ -7956,6 +8017,7 @@ mod tests {
+                 };
+                 let image = shape_image_desc(80, &key);
+                 let ask = InPlaceAsk {
++                    reuse_only: false,
+                     usage: 0x2,
+                     generation: Some(0),
+                 };

@@ -7,6 +7,8 @@
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <Metal/Metal.h>
+#include <mach-o/getsect.h>
+#include <mach-o/ldsyms.h>
 #include <stdio.h>
 
 enum { W = 117, H = 83, Row = 256 };
@@ -43,9 +45,24 @@ static int render(IOSurfaceRef surface, enum Case test) {
     desc.usage = test == UnknownUsage ? MTLTextureUsageUnknown
                                       : MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
     id<MTLTexture> color = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
+    id<MTLTexture> reader = nil;
+    id<MTLComputePipelineState> sample = nil;
+    if (test == UnknownUsage) {
+      desc.usage = MTLTextureUsageShaderRead;
+      reader = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
+      unsigned long size = 0;
+      const uint8_t *lib = getsectiondata(&_mh_execute_header, "__DATA", "__metallib", &size);
+      if (!reader || !lib || !size) return 1;
+      dispatch_data_t data = dispatch_data_create(lib, size, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+      id<MTLLibrary> library = [device newLibraryWithData:data error:NULL];
+      id<MTLFunction> fn = [library newFunctionWithName:@"xr_alpha"];
+      if (!fn) return 1;
+      sample = [device newComputePipelineStateWithFunction:fn error:NULL];
+      if (!sample) return 1;
+    }
     id<MTLBuffer> out = [device newBufferWithLength:Row * H options:MTLResourceStorageModeShared];
-    if (!queue || !color || (alias && (!alpha || !out))) return 1;
-    for (int i = 0; i < (alias ? 3 : 1); ++i) {
+    if (!queue || !color || (alias && !alpha) || !out) return 1;
+    for (int i = 0; i < (alias || reader ? 3 : 1); ++i) {
       id<MTLCommandBuffer> cb = [queue commandBuffer];
       MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
       pass.colorAttachments[0].texture = color;
@@ -63,9 +80,19 @@ static int render(IOSurfaceRef surface, enum Case test) {
         destinationBytesPerRow:Row destinationBytesPerImage:Row * H];
         [blit endEncoding];
       }
+      if (reader) {
+        id<MTLComputeCommandEncoder> compute = [cb computeCommandEncoder];
+        if (!compute) return 1;
+        [compute setComputePipelineState:sample];
+        [compute setTexture:reader atIndex:0];
+        [compute setBuffer:out offset:0 atIndex:0];
+        [compute dispatchThreadgroups:MTLSizeMake(W, H, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+        [compute endEncoding];
+      }
       [cb commit];
       [cb waitUntilCompleted];
       if (cb.status != MTLCommandBufferStatusCompleted) return 1;
+      if (reader && check(out.contents, W, i == 1 ? 0 : 255, "XR10 reader")) return 1;
       if (alias && check(out.contents, Row, i == 1 ? 0 : 255, "R8")) return 1;
     }
   }
