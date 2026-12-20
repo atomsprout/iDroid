@@ -1174,13 +1174,53 @@ func TestRecordingCodecKeepsInvalidOverride(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+	for _, raw := range []string{"broken", "<plist></plist>", "<plist><array/></plist>"} {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := seedRecordingCodec(root); err == nil {
+			t.Errorf("accepted invalid override %q", raw)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != raw {
+			t.Errorf("changed override %q: %q %v", raw, b, err)
+		}
+	}
+}
+
+func TestRecordingCodecKeepsGuestMetadata(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, replayKitFlags)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := seedRecordingCodec(root); err == nil {
-		t.Fatal("accepted invalid override")
+	if err := os.WriteFile(path, []byte("<plist><dict/></plist>"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != "broken" {
-		t.Fatalf("damaged override: %q %v", b, err)
+	want := map[string][]byte{"user.idroid.mode": binary.LittleEndian.AppendUint16(nil, 0444),
+		"user.idroid.owner": binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, 501), 501)}
+	for key, value := range want {
+		if err := unix.Setxattr(path, key, value, 0); err != nil {
+			if err == unix.ENOTSUP || err == unix.EOPNOTSUPP || err == unix.ENOSYS {
+				t.Skip(err)
+			}
+			t.Fatal(err)
+		}
+	}
+	if err := seedRecordingCodec(root); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	got := readGuestMetaXattrs(int(f.Fd()))
+	for key, value := range want {
+		if !bytes.Equal(got[key], value) {
+			t.Errorf("%s: got %x want %x", key, got[key], value)
+		}
+	}
+	if st, err := f.Stat(); err != nil || st.Mode().Perm() != 0600 {
+		t.Errorf("host mode changed: %v, %v", st, err)
 	}
 }

@@ -843,18 +843,31 @@ func seedRecordingCodec(root string) error {
 	defer guest.Close()
 	flags := map[string]any{}
 	mode := os.FileMode(0644)
+	var meta map[string][]byte
 	info, err := guest.Lstat(replayKitFlags)
 	if err == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("unexpected file type at %s", replayKitFlags)
 		}
 		mode = info.Mode().Perm()
-		b, err := guest.ReadFile(replayKitFlags)
+		src, err := guest.OpenFile(replayKitFlags, os.O_RDONLY|unix.O_NOFOLLOW, 0)
 		if err != nil {
 			return err
 		}
-		if _, err := plist.Unmarshal(b, &flags); err != nil {
+		b, err := io.ReadAll(src)
+		meta = readGuestMetaXattrs(int(src.Fd()))
+		src.Close()
+		if err != nil {
 			return err
+		}
+		var doc any
+		if _, err := plist.Unmarshal(b, &doc); err != nil {
+			return err
+		}
+		var ok bool
+		flags, ok = doc.(map[string]any)
+		if !ok || flags == nil {
+			return fmt.Errorf("%s: expected a dictionary", replayKitFlags)
 		}
 		if _, ok := flags["recordingHEVC"]; ok {
 			return nil
@@ -880,6 +893,16 @@ func seedRecordingCodec(root string) error {
 		return err
 	}
 	defer guest.Remove(tmp)
+	if err := f.Chmod(mode); err != nil {
+		f.Close()
+		return err
+	}
+	for name, value := range meta {
+		if err := unix.Fsetxattr(int(f.Fd()), name, value, 0); err != nil {
+			f.Close()
+			return err
+		}
+	}
 	_, writeErr := f.Write(b)
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return err
