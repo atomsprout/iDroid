@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -307,6 +308,40 @@ func TestPhoneSalesRegion(t *testing.T) {
 	apply("en_GB")
 	check(uk, true)
 	write(cache, []byte("UK"))
+	apply("en_US")
+	check(stock, true)
+	// Rebuilding the registry and leaving GB in one boot must also clear the cache.
+	apply("en_GB")
+	write(cache, []byte("UK"))
+	write(path, stock)
+	apply("en_US")
+	check(stock, true)
+
+	// Interrupt the switch after ownership is recorded, before registry
+	// replacement. A nonempty directory makes cache invalidation fail.
+	blocker := filepath.Join(cache, "keep")
+	write(blocker, []byte("block"))
+	if err := applyLocale(root, localeSettings{Locale: "en_GB"}); err == nil {
+		t.Fatal("expected cache invalidation failure")
+	}
+	check(stock, false)
+	stamp := filepath.Join(root, localeStamp)
+	raw, err := os.ReadFile(stamp)
+	var pending localeSettings
+	if err != nil || json.Unmarshal(raw, &pending) != nil || !pending.UKPhone || pending.Locale != "en_US" {
+		t.Fatalf("ownership was not recorded before the switch: %s (%v)", raw, err)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cache); err != nil {
+		t.Fatal(err)
+	}
+	// Also model interruption after the registry was replaced but before
+	// committing the new locale stamp. Retry must retain ownership.
+	write(path, uk)
+	apply("en_GB")
+	check(uk, true)
 	apply("en_US")
 	check(stock, true)
 	for _, other := range [][]byte{

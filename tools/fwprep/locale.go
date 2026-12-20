@@ -208,21 +208,28 @@ func applyLocale(root string, want localeSettings) error {
 			return err
 		}
 	}
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+		return err
+	}
 	// A registry refresh can restore the original sales region even when the
 	// locale stamp is current. Partial updates (e.g. transparency) leave it alone.
 	next := stampAfter(last, want)
 	if uk := ukLocale(want.Locale); want.Locale != "" && (uk || last.UKPhone) {
-		owned, err := syncPhoneRegion(root, uk, last.UKPhone)
+		owned, err := syncPhoneRegion(root, uk, last)
 		if err != nil {
 			return fmt.Errorf("phone sales region: %w", err)
 		}
 		next.UKPhone = owned
 	}
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+	return writeLocaleStamp(root, next)
+}
+
+func writeLocaleStamp(root string, settings localeSettings) error {
+	raw, err := json.Marshal(settings)
+	if err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(next)
-	return os.WriteFile(stamp, raw, 0o644)
+	return writeFileAtomic(filepath.Join(root, localeStamp), raw)
 }
 
 // The first country subtag follows the language and optional script.
@@ -239,11 +246,11 @@ func ukLocale(locale string) bool {
 // Settings and the emoji keyboard use the iPhone's sales region even with
 // AppleLocale set. Only switch between our stock MPUX3 and its UK variant.
 // Leave other devices and custom model/region combinations alone.
-func syncPhoneRegion(root string, uk, owned bool) (bool, error) {
+func syncPhoneRegion(root string, uk bool, last localeSettings) (bool, error) {
 	path := filepath.Join(root, registryDir, registryFile)
 	reg, err := readRegistry(path)
 	if os.IsNotExist(err) {
-		return owned, nil
+		return last.UKPhone, nil
 	}
 	if err != nil {
 		return false, err
@@ -270,20 +277,33 @@ func syncPhoneRegion(root string, uk, owned bool) (bool, error) {
 			from, to = to, from
 			oldModel, newModel = newModel, oldModel
 		}
-		if uk && data("region-info") == to && data("regulatory-model-number") == newModel {
-			return owned, nil
+		atTarget := data("region-info") == to && data("regulatory-model-number") == newModel
+		if atTarget && uk {
+			return last.UKPhone, nil
 		}
-		if data("region-info") != from || data("regulatory-model-number") != oldModel {
+		if !atTarget && (data("region-info") != from || data("regulatory-model-number") != oldModel) {
 			return false, nil
 		}
-		props.set("region-info", vData(to))
-		props.set("regulatory-model-number", vData(newModel))
-		// As with a display change, MobileGestalt must rebuild its answers.
-		// Remove the cache first so a failed invalidation can be retried.
+		if uk && !last.UKPhone {
+			// Record ownership before the switch. If interrupted, retry from the
+			// previous locale without mistaking our UK pair for a custom one.
+			last.UKPhone = true
+			if err := writeLocaleStamp(root, last); err != nil {
+				return false, err
+			}
+		}
+		// A registry rebuild may have restored the stock pair on this very
+		// boot. Its cached UK answers still need invalidating before we forget
+		// ownership. Leave the registry intact if invalidation fails.
 		cache := filepath.Join(root, "private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist")
 		if err := os.Remove(cache); err != nil && !os.IsNotExist(err) {
 			return false, err
 		}
+		if atTarget {
+			return false, nil
+		}
+		props.set("region-info", vData(to))
+		props.set("regulatory-model-number", vData(newModel))
 		return uk, writeFileAtomic(path, serializeRegistry(reg))
 	}
 	return false, nil
