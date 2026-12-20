@@ -215,7 +215,7 @@ func applyLocale(root string, want localeSettings) error {
 	// locale stamp is current. Partial updates (e.g. transparency) leave it alone.
 	next := stampAfter(last, want)
 	if uk := ukLocale(want.Locale); want.Locale != "" && (uk || last.UKPhone) {
-		owned, err := syncPhoneRegion(root, uk, last)
+		owned, err := syncPhoneRegion(root, uk, next)
 		if err != nil {
 			return fmt.Errorf("phone sales region: %w", err)
 		}
@@ -246,11 +246,11 @@ func ukLocale(locale string) bool {
 // Settings and the emoji keyboard use the iPhone's sales region even with
 // AppleLocale set. Only switch between our stock MPUX3 and its UK variant.
 // Leave other devices and custom model/region combinations alone.
-func syncPhoneRegion(root string, uk bool, last localeSettings) (bool, error) {
+func syncPhoneRegion(root string, uk bool, next localeSettings) (bool, error) {
 	path := filepath.Join(root, registryDir, registryFile)
 	reg, err := readRegistry(path)
 	if os.IsNotExist(err) {
-		return last.UKPhone, nil
+		return next.UKPhone, nil
 	}
 	if err != nil {
 		return false, err
@@ -279,18 +279,17 @@ func syncPhoneRegion(root string, uk bool, last localeSettings) (bool, error) {
 		}
 		atTarget := data("region-info") == to && data("regulatory-model-number") == newModel
 		if atTarget && uk {
-			return last.UKPhone, nil
+			return next.UKPhone, nil
 		}
 		if !atTarget && (data("region-info") != from || data("regulatory-model-number") != oldModel) {
 			return false, nil
 		}
-		if uk && !last.UKPhone {
-			// Record ownership before the switch. If interrupted, retry from the
-			// previous locale without mistaking our UK pair for a custom one.
-			last.UKPhone = true
-			if err := writeLocaleStamp(root, last); err != nil {
-				return false, err
-			}
+		// Preferences already match next. Keep that fact and ownership
+		// together through either transition, so retrying with the previous
+		// locale also restores its preferences after an interruption.
+		next.UKPhone = true
+		if err := writeLocaleStamp(root, next); err != nil {
+			return false, err
 		}
 		// A registry rebuild may have restored the stock pair on this very
 		// boot. Its cached UK answers still need invalidating before we forget

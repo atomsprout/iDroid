@@ -328,13 +328,25 @@ func TestPhoneSalesRegion(t *testing.T) {
 	stamp := filepath.Join(root, localeStamp)
 	raw, err := os.ReadFile(stamp)
 	var pending localeSettings
-	if err != nil || json.Unmarshal(raw, &pending) != nil || !pending.UKPhone || pending.Locale != "en_US" {
+	if err != nil || json.Unmarshal(raw, &pending) != nil || !pending.UKPhone || pending.Locale != "en_GB" {
 		t.Fatalf("ownership was not recorded before the switch: %s (%v)", raw, err)
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(cache); err != nil {
+		t.Fatal(err)
+	}
+	// The preferences were already applied. Switching straight back to
+	// the previous locale must restore them, even without a GB retry.
+	apply("en_US")
+	check(stock, true)
+	global := filepath.Join(root, "private/var/mobile/Library/Preferences/.GlobalPreferences.plist")
+	if got := readDict(t, global)["AppleLocale"]; got != "en_US" {
+		t.Fatalf("locale after interrupted UK switch = %v", got)
+	}
+	write(stamp, raw)
+	if err := mergePlist(global, map[string]any{"AppleLocale": "en_GB"}); err != nil {
 		t.Fatal(err)
 	}
 	// Also model interruption after the registry was replaced but before
