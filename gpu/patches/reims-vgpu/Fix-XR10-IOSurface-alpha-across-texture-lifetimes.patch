@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Everett <everettjf@live.com>
+Date: Sun, 20 Dec 2026 15:23:08 -0800
+Subject: [PATCH] Fix XR10 IOSurface alpha across texture lifetimes
+
+A shape blits only the colour words of RGB10A8_2P_XR10. Use the runtime's
+texture over both planes so release writes the alpha bytes too. Include
+the alpha rows when reconciling separate plane views after an encoder.
+
+Signed-off-by: Everett <everettjf@live.com>
+Upstream-Status: Pending
+---
+ crates/reims-vgpu/src/graphics/decode/mod.rs  | 23 +++++++++++++------
+ .../graphics/decode/surface_cache/shapes.rs   |  8 ++++++-
+ 2 files changed, 23 insertions(+), 8 deletions(-)
+
+diff --git a/crates/reims-vgpu/src/graphics/decode/mod.rs b/crates/reims-vgpu/src/graphics/decode/mod.rs
+index 8dfb6b082954efd2918ae4f3bac1c302230fe6e1..c667ebd885629a7a5bd35814792b456b63f7d1ff 100644
+--- a/crates/reims-vgpu/src/graphics/decode/mod.rs
++++ b/crates/reims-vgpu/src/graphics/decode/mod.rs
+@@ -6308,13 +6308,22 @@ impl<P: Platform> GraphicsDecoder<P> {
+                         // One that is no view of a shape's image lies over the buffer, or the
+                         // wide home its writes are copied into the buffer from.
+                         entry.over_cache = shape.is_none() && self.over_cache_of(m.buffer_obj_id);
+-                        entry.unshaped = self.unshaped_hold(
+-                            entry.over_cache,
+-                            span,
+-                            &m.desc,
+-                            at.0,
+-                            at.1.saturating_mul(u64::from(m.desc.height)),
+-                        );
++                        // A render to XR10 can also update a separate view of the alpha
++                        // plane. Reconcile both planes, including a gap between them.
++                        let mut start = at.0;
++                        let mut length = at.1.saturating_mul(u64::from(m.desc.height));
++                        if u64::from(m.desc.pixel_format) == surface_cache::shapes::XR10_TWO_PLANE
++                            && let Some(f) = plane.facts.filter(|f| f.plane_count == 2)
++                        {
++                            start = at.0.min(f.chroma_offset);
++                            let alpha = f.chroma_bytes_per_row.saturating_mul(f.height);
++                            length =
++                                at.0.saturating_add(length)
++                                    .max(f.chroma_offset.saturating_add(alpha))
++                                    - start;
++                        }
++                        entry.unshaped =
++                            self.unshaped_hold(entry.over_cache, span, &m.desc, start, length);
+                         entry.laid_use = laid_use;
+                         entry.shape = shape;
+                         entry.over_view = matches!(wide, Some((_, true)));
+diff --git a/crates/reims-vgpu/src/graphics/decode/surface_cache/shapes.rs b/crates/reims-vgpu/src/graphics/decode/surface_cache/shapes.rs
+index ea8a9fcb0cdd339fb9d76354f83fb4201d1e8320..0096844925e92e3ebbe1c6438a1666871f839f13 100644
+--- a/crates/reims-vgpu/src/graphics/decode/surface_cache/shapes.rs
++++ b/crates/reims-vgpu/src/graphics/decode/surface_cache/shapes.rs
+@@ -663,12 +663,17 @@ const BLOCKS: u64 = 0x400;
+ /// `Depth32Float_Stencil8`, `X32_Stencil8`, `X24_Stencil8`.
+ const DEPTH_STENCIL_FORMATS: [u64; 7] = [250, 252, 253, 255, 260, 261, 262];
+ 
++/// `RGB10A8_2P_XR10`. A Metal blit of this format copies only the colour words.
++/// Keep the image over the buffer so rt also sees the separate alpha plane.
++pub(crate) const XR10_TWO_PLANE: u64 = 550;
++
+ /// The bytes of a texel of `pixel_format`, described by `info`, where a texture of it can be a
+ /// view of a shape's image: a colour format of texels, not of blocks ([`BLOCKS`]), that Metal
+ /// makes views in ([`no_view`]), of some bytes. `None` for a compressed, 4:2:2, two-plane YCbCr,
+-/// depth or stencil format, or one the platform describes with no bytes.
++/// two-plane XR10, depth or stencil format, or one the platform describes with no bytes.
+ pub(crate) fn texel_bytes(pixel_format: u64, info: &PixelFormatInfo) -> Option<u64> {
+     let shaped = info.flags & BLOCKS == 0
++        && pixel_format != XR10_TWO_PLANE
+         && !no_view(pixel_format)
+         && !DEPTH_STENCIL_FORMATS.contains(&pixel_format);
+     (shaped && info.block_bytes != 0).then_some(info.block_bytes)
+@@ -2435,6 +2440,7 @@ mod tests {
+         assert_eq!(texel_bytes(252, &info(4, false)), None, "depth");
+         assert_eq!(texel_bytes(240, &info(4, true)), None, "4:2:2");
+         assert_eq!(texel_bytes(130, &info(8, true)), None, "compressed");
++        assert_eq!(texel_bytes(550, &info(4, false)), None, "two-plane XR10");
+         assert_eq!(texel_bytes(500, &info(1, false)), None, "two-plane YCbCr");
+         assert_eq!(texel_bytes(80, &info(0, false)), None, "no bytes");
+     }
