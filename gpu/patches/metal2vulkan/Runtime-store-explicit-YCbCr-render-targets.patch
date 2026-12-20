@@ -1,11 +1,15 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Everett <everettjf@live.com>
 Date: Sun, 20 Dec 2026 11:11:25 -0800
-Subject: [PATCH] Runtime: store explicit YCbCr render targets through copied
- planes
+Subject: [PATCH] Runtime: store explicit YCbCr render targets
 
-ReplayKit's screen capture uses a render target over a two-plane surface. On a PowerVR DXT the linear plane lacks storage features, so the pass is refused and the encoder sees zeroes. Allow the usual optimal copy for explicit targets while keeping the in-place sampling path for unknown usage.
+ReplayKit's screen capture uses a render target over a two-plane
+surface. On a PowerVR DXT the linear plane lacks storage features,
+so the pass is refused and the encoder sees zeroes. Allow the usual
+optimal copy for explicit targets while keeping the in-place sampling
+path for unknown usage.
 
+Upstream-Status: Pending
 Signed-off-by: Everett <everettjf@live.com>
 ---
  crates/metal2vulkan-runtime/README.md      |  7 ++++---
