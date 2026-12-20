@@ -13,13 +13,14 @@ static void check(int turns, ARect panel, ARect source, ARect dest) {
   g_height = panel.bottom - panel.top;
   struct Look look;
   look_now(&look);
-  assert(look.placed && look.transform == g_transform);
+  assert(look.visible && look.placed && look.transform == g_transform);
   assert(!memcmp(&look.source, &source, sizeof source));
   assert(!memcmp(&look.dest, &dest, sizeof dest));
 }
 
 int main(void) {
   g_on_screen = 1;
+  g_alpha = 1.0f;
   g_frame_width = 800;
   g_frame_height = 1200;
   // A quarter of the width and a sixth of the height fall outside the view.
