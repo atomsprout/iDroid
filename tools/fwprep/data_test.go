@@ -1117,3 +1117,70 @@ func TestPrepareDataMalformedManagedGlobalPrefs(t *testing.T) {
 		t.Fatalf("I/O error was misclassified as malformed: %v", err)
 	}
 }
+
+func TestRecordingCodec(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing map[string]any
+		want     bool
+	}{
+		{"fresh", nil, false},
+		{"upgrade", map[string]any{"other": map[string]any{"Enabled": true}}, false},
+		{"explicit", map[string]any{"recordingHEVC": map[string]any{"Enabled": true}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, replayKitFlags)
+			if tc.existing != nil {
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := writePlist(path, tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := jobCmd([]string{"-root", root}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var flags map[string]map[string]any
+			if _, err := plist.Unmarshal(data, &flags); err != nil {
+				t.Fatal(err)
+			}
+			if flags["recordingHEVC"]["Enabled"] != tc.want || tc.existing["other"] != nil && flags["other"]["Enabled"] != true {
+				t.Fatalf("flags %v", flags)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := seedRecordingCodec(root); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(path)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("rewrote flags: %v", err)
+			}
+		})
+	}
+}
+
+func TestRecordingCodecKeepsInvalidOverride(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, replayKitFlags)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedRecordingCodec(root); err == nil {
+		t.Fatal("accepted invalid override")
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "broken" {
+		t.Fatalf("damaged override: %q %v", b, err)
+	}
+}

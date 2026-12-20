@@ -91,6 +91,9 @@ func prepareData(root, ikernel string, lockscreen bool, islandFill string) error
 			return err
 		}
 	}
+	if !isWatch(root) {
+		seedScreenRecording(root)
+	}
 	// No lock screen: the phone is a window on an Android device, which has its own. With
 	// SpringBoard's SBDontLockEver the boot ends at the Home Screen, the screen stays on (no
 	// auto-lock) and the side button does not lock. Set as a managed preference of the user
@@ -819,4 +822,67 @@ func dataCmd(args []string) error {
 	}
 	clearSetAside(*root)
 	return nil
+}
+
+// ReplayKit otherwise asks for HEVC at the first sample, which the guest
+// cannot encode (AVFoundation -11834). Its SDR H.264 writer is available.
+// Keep explicit choices, and never make a bad override prevent a boot.
+func seedScreenRecording(root string) {
+	if err := seedRecordingCodec(root); err != nil {
+		fmt.Fprintf(os.Stderr, "fwprep: cannot set the screen recording codec: %v\n", err)
+	}
+}
+
+const replayKitFlags = "private/var/preferences/FeatureFlags/Domain/ReplayKit.plist"
+
+func seedRecordingCodec(root string) error {
+	guest, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer guest.Close()
+	flags := map[string]any{}
+	mode := os.FileMode(0644)
+	info, err := guest.Lstat(replayKitFlags)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unexpected file type at %s", replayKitFlags)
+		}
+		mode = info.Mode().Perm()
+		b, err := guest.ReadFile(replayKitFlags)
+		if err != nil {
+			return err
+		}
+		if _, err := plist.Unmarshal(b, &flags); err != nil {
+			return err
+		}
+		if _, ok := flags["recordingHEVC"]; ok {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	flags["recordingHEVC"] = map[string]any{"Enabled": false}
+	b, err := plist.Marshal(flags, plist.XMLFormat)
+	if err != nil {
+		return err
+	}
+	if err := guest.MkdirAll(filepath.Dir(replayKitFlags), 0755); err != nil {
+		return err
+	}
+	id, err := randomUUID()
+	if err != nil {
+		return err
+	}
+	tmp := replayKitFlags + "." + id
+	f, err := guest.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	defer guest.Remove(tmp)
+	_, writeErr := f.Write(b)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	return guest.Rename(tmp, replayKitFlags)
 }
