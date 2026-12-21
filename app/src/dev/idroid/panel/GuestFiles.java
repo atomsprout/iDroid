@@ -316,9 +316,10 @@ final class GuestFiles {
             }
             if (lenses.length() == 0) return;
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
-            Process p = new ProcessBuilder(fwprep.getPath(), "camera", root.getPath(),
-                    new File(staging, "ISP.mediacapture").getPath(), inventory.getPath())
-                    .redirectErrorStream(true)
+            ProcessBuilder camera = new ProcessBuilder(fwprep.getPath(), "camera", root.getPath(),
+                    new File(staging, "ISP.mediacapture").getPath(), inventory.getPath());
+            if (MicLink.available(c)) camera.command().add("-microphone");
+            Process p = camera.redirectErrorStream(true)
                     .redirectOutput(new File(c.getFilesDir(), "fwprep-camera.log")).start();
             if (!BootWait.exited(p, 30)) {
                 p.destroyForcibly();
