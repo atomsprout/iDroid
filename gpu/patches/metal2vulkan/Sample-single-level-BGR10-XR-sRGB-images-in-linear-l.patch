@@ -13,9 +13,10 @@ Signed-off-by: Everett <everettjf@live.com>
  .../known-gaps-rt.tsv                         |  16 +--
  .../src/cases/extended_range_targets.rs       |  17 +++
  crates/metal2vulkan-runtime/README.md         |  18 ++-
+ crates/metal2vulkan-runtime/src/encoder.rs    |   5 +
  crates/metal2vulkan-runtime/src/reaper.rs     |   2 +-
  crates/metal2vulkan-runtime/src/render.rs     |  24 ++++
- .../src/tests/extended_range.rs               |  90 ++++++++++--
+ .../src/tests/extended_range.rs               | 113 ++++++++++++++--
  crates/metal2vulkan-runtime/src/texture.rs    | 106 ++++++++++++---
  crates/metal2vulkan/src/cache/mod.rs          |   4 +-
  .../src/lower/arith/extended_range.rs         | 128 +++++++++++++++++-
@@ -27,7 +28,7 @@ Signed-off-by: Everett <everettjf@live.com>
  crates/metal2vulkan/src/lower/texture/slot.rs |   6 +-
  .../metal2vulkan/src/lower/texture/words.rs   |   4 +-
  .../src/tests/engine_extended_range/levels.rs |  13 +-
- 17 files changed, 411 insertions(+), 72 deletions(-)
+ 18 files changed, 439 insertions(+), 72 deletions(-)
 
 diff --git a/crates/metal2vulkan-conformance/known-gaps-rt.tsv b/crates/metal2vulkan-conformance/known-gaps-rt.tsv
 index 0a72a05ffdb091d286335347482c14e5371f286e..41d40b24c60a728bcca9e5ee1bd5bc19bdee0ef7 100644
@@ -156,6 +157,22 @@ index 179c625edc6e618b4f04c58efa6416c7dd5ba619..03b6c83a113e7dfddb4cf564c26c8c86
    (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,
    with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
    Without ordered reads, overlapping fragments of one draw can miss earlier writes.
+diff --git a/crates/metal2vulkan-runtime/src/encoder.rs b/crates/metal2vulkan-runtime/src/encoder.rs
+index b4191a4e8abb2c5eae0a9533c2722d9a0f3bdf74..b4fabbfd7d07dc015434890cf9d1e9acb1dd32a6 100644
+--- a/crates/metal2vulkan-runtime/src/encoder.rs
++++ b/crates/metal2vulkan-runtime/src/encoder.rs
+@@ -1058,6 +1058,11 @@ impl ComputeCommandEncoder {
+                 if !texture.is_of(building.device.core()) {
+                     return Err(Error::Refused(Refusal::OtherDevice));
+                 }
++                // Only padded photo planes have a handle tag for decoding their codes.
++                // XR sRGB needs a direct texture slot to select the conversion.
++                if texture.descriptor().pixel_format == crate::PixelFormat::BGR10XRSRGB {
++                    return Err(texture.conversion_gap());
++                }
+                 // A texture of `Memoryless` storage: plain Metal fails the command buffer.
+                 if texture.memoryless() {
+                     building.invalid_resource();
 diff --git a/crates/metal2vulkan-runtime/src/reaper.rs b/crates/metal2vulkan-runtime/src/reaper.rs
 index 1c714c5a340048d8b0177dfb331afe03c02cecd1..8e3547fa7701f942271d1ca99411120f2ae7e989 100644
 --- a/crates/metal2vulkan-runtime/src/reaper.rs
@@ -219,7 +236,7 @@ index afbaf690e9a31950e859b52fe24c0a814f6982e1..96e7a93a5316a0d98462f1178fe7e796
  /// among them: Metal reads it only for a post-tessellation vertex function, and ignores it for any
  /// other, as the translator does; the translation states such a function (`unbuilt`).
 diff --git a/crates/metal2vulkan-runtime/src/tests/extended_range.rs b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
-index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874addff9ac2 100644
+index 041b15c1b60848445cc6619b7b7224ede5ca5789..50fe73c2e9a98c4000d3b4224daea1c02e6f5213 100644
 --- a/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 @@ -37,8 +37,7 @@
@@ -245,14 +262,37 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
          use crate::{Error, Gap, TextureFormatCause};
          const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
          let refused = |made: &Result<Texture, Error>| {
-@@ -296,10 +292,25 @@ mod on_device {
+@@ -296,10 +292,48 @@ mod on_device {
                      );
                      d.pixel_format = SRGB;
                      let made = device.new_texture(&d, Some(3));
 +                    let srgb = made.unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
 +                    let view =
 +                        srgb.new_texture_view(SRGB, TextureType::Type2D, 0..1, 0..1, Some(2));
-+                    drop(view.unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}")));
++                    let view = view.unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
++                    // Direct slots can decode the XR codes. Argument-buffer handles cannot.
++                    let queue = device.new_command_queue(1).unwrap();
++                    let command = queue.command_buffer().unwrap();
++                    let mut encoder = command
++                        .compute_command_encoder(DispatchType::Serial)
++                        .unwrap();
++                    for t in [&srgb, &view] {
++                        let result =
++                            encoder.use_resource(Resource::Texture(t), ResourceUsage::READ);
++                        assert!(
++                            matches!(
++                                result,
++                                Err(Error::Unsupported(Gap::TextureFormat {
++                                    pixel_format: PixelFormat::BGR10XRSRGB,
++                                    cause: TextureFormatCause::Conversion,
++                                }))
++                            ),
++                            "{name}: {result:?}"
++                        );
++                    }
++                    encoder.end_encoding();
++                    drop(command);
++                    drop(view);
 +                    let view = srgb.new_texture_view(
 +                        PixelFormat::BGR10XR,
 +                        TextureType::Type2D,
@@ -272,7 +312,7 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
          });
      }
  
-@@ -746,8 +757,16 @@ mod on_device {
+@@ -746,8 +780,16 @@ mod on_device {
              let gathers = ["x", "y", "z", "w"]
                  .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
              use TextureSwizzle::{Alpha, Blue, Red, Zero};
@@ -291,7 +331,7 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
                  let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
                  d.usage = TextureUsage::SHADER_READ;
                  d.storage_mode = StorageMode::Shared;
-@@ -757,7 +776,11 @@ mod on_device {
+@@ -757,7 +799,11 @@ mod on_device {
                      origin: [0; 3],
                      size: [W, H, 1],
                  };
@@ -304,7 +344,7 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
                  let row = u64::from(W) * texel_bytes;
                  (texture.replace_region(
                      whole,
-@@ -773,7 +796,24 @@ mod on_device {
+@@ -773,7 +819,24 @@ mod on_device {
                      .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                  assert_eq!(back, written, "{name}: {format:?}: the bytes come back");
  
@@ -330,7 +370,7 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
                  let texels: Vec<[u8; 8]> = (0..H)
                      .flat_map(|y| (0..W).map(move |x| texel_at(x, y)))
                      .collect();
-@@ -793,7 +833,7 @@ mod on_device {
+@@ -793,7 +856,7 @@ mod on_device {
                      // within `63/64` of a code step (the runtime's known gaps).
                      match format == PixelFormat::BGRA10XR && i % 2 == 1 {
                          false => {
@@ -339,7 +379,7 @@ index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874a
                                  true => lavapipe_sample(format, CODES[i]),
                                  false => *w,
                              };
-@@ -817,6 +857,32 @@ mod on_device {
+@@ -817,6 +880,32 @@ mod on_device {
                      assert_eq!(bits(got), bits(w), "{name}: {format:?}: gather {c}");
                  }
                  let got = run(&device, (&sample, &texture, &linear), &between)[0];
