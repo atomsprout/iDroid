@@ -15,7 +15,7 @@ Upstream-Status: Pending
  3 files changed, 175 insertions(+), 96 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
-index 7f217a22139d03c2f61f9337e2ea6ced260ec199..dbbbfea374c0b6daf201eb8e6efe8069a6c8344e 100644
+index ad47f3680dc9e79d9119a60c069269e976cc09c8..240dea6763cc64dfd849d280993611cb578fe8fc 100644
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs
 +++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
 @@ -6035,7 +6035,12 @@ impl RenderCommandEncoder {
@@ -191,7 +191,7 @@ index 1b479a4b01c4fe82d412f6b3ed8d9a2bf37c6d47..37e897c79a41eefc1b9d7239c25406e7
      }
  
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..ac0bfd7e703497a71e11d9e200de69bba792846d 100644
+index 8d6ae6efd5fc213c65825646f7cb6654324f2287..3594713dbeccfcbf6ba79a2ab75d96f772cc8e1e 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -308,7 +308,7 @@ pub(crate) struct TextureInner {
@@ -329,7 +329,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..ac0bfd7e703497a71e11d9e200de69bb
          let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
          let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
              let usage = sampled_view_usage(plane.made_usage, None, components);
-@@ -10090,13 +10117,10 @@ impl Buffer {
+@@ -10091,13 +10118,10 @@ impl Buffer {
      /// size, each in place where the device's linear image takes it and the counted copy elsewhere,
      /// as [`Buffer::new_texture`] makes them. Where its usage has `ShaderRead`, the alpha plane's
      /// view, its byte in every lane, is the texture's element of the second-plane array, from which
@@ -347,7 +347,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..ac0bfd7e703497a71e11d9e200de69bb
      ///
      /// Err: [`Gap::TextureFormat`] for a format not held as its planes;
      /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` texture of `RenderTarget` usage, or of
-@@ -10118,7 +10142,7 @@ impl Buffer {
+@@ -10119,7 +10143,7 @@ impl Buffer {
          let d = self.over_descriptor(descriptor);
          let pf = d.pixel_format;
          if formats::second_plane(pf).is_some() {
@@ -356,7 +356,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..ac0bfd7e703497a71e11d9e200de69bb
          }
          let gap = || {
              Error::Unsupported(Gap::TextureFormat {
-@@ -10237,28 +10261,42 @@ impl Buffer {
+@@ -10240,28 +10264,42 @@ impl Buffer {
          Ok(texture)
      }
  
@@ -409,7 +409,7 @@ index be1f88fbc763b9beb1f7064d8b330e15188bb6b5..ac0bfd7e703497a71e11d9e200de69bb
              || d.texture_type != TextureType::Type2D
              || d.mipmap_level_count != 1
              || d.sample_count != 1
-@@ -10278,10 +10316,16 @@ impl Buffer {
+@@ -10281,10 +10319,16 @@ impl Buffer {
              swizzle: TextureSwizzleChannels::DEFAULT,
              ..*d
          };

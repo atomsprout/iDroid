@@ -23,10 +23,11 @@ for src in tests/guest/*.c tests/guest/*.m; do
     postersnapshot) extra="-framework UIKit -framework QuartzCore -framework CoreGraphics" ;;
     metalxr) extra="$metal_flags" ;;
     metaldev|metalpvrtc) extra="-framework Metal" ;;
+    metalrecord) extra="-framework Metal -framework IOSurface -framework CoreVideo" ;;
     tone) extra="-framework AVFAudio" ;;
     surfacetiles) extra="-framework IOSurface" ;;
     atxwrite) extra="-framework CoreGraphics -framework ImageIO -framework IOSurface" ;;
-    metaltri|metalsurf|metalblur|metalfetch)
+    metaltri|metalsurf|metalblur|metalfetch|metalroute)
       # Their shaders (metaltri's), compiled here and carried in the binary.
       extra="$metal_flags" ;;
   esac
