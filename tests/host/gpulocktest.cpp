@@ -380,11 +380,15 @@ int main() {
     gpu::reset_after_fork();
     gone_lines = 0;
     gpu::open(gpu::kBundleClient);
-    _exit(request() == not_ready && gone_lines == 0 ? 0 : 1);
+    for (int i = 0; i < 1023; ++i)
+      if (request() != not_ready || gone_lines != 0) _exit(1);
+    _exit(0);
   }
   int status = 0;
   check(child > 0 && waitpid(child, &status, 0) == child && status == 0,
         "a new process shares the same outage");
+  check(request() == not_ready && gone_lines == 12,
+        "the parent logs refusal 2048 including the child's 1023 calls");
   host.workers.clear();
   host.listen_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   if (host.listen_fd < 0 || bind(host.listen_fd, reinterpret_cast<sockaddr*>(&addr), len) != 0 ||
