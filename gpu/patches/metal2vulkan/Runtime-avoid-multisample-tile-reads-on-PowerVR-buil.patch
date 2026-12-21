@@ -10,27 +10,29 @@ Upstream-Status: Pending
 Signed-off-by: Everett <everettjf@live.com>
 Signed-off-by: weishu <twsxtd@gmail.com>
 ---
- crates/metal2vulkan-runtime/src/device.rs     | 25 ++++++++++++++--
+ crates/metal2vulkan-runtime/src/device.rs     | 27 ++++++++++++++---
  .../metal2vulkan-runtime/src/driver_bugs.rs   | 10 +++++++
  crates/metal2vulkan-runtime/src/floor.rs      |  3 ++
  crates/metal2vulkan-runtime/src/pass.rs       |  4 +--
  crates/metal2vulkan-runtime/src/render.rs     | 29 +++++++++++++++----
  .../src/render_encoder.rs                     | 15 +++++-----
+ .../metal2vulkan-runtime/src/tests/arrays.rs  |  3 +-
  .../src/tests/driver_bugs.rs                  | 14 +++++++++
+ .../src/tests/extended_range.rs               | 11 +++----
  crates/metal2vulkan-runtime/src/texture.rs    | 16 ++++++----
  crates/metal2vulkan/src/cache/mod.rs          |  2 +-
- 9 files changed, 94 insertions(+), 24 deletions(-)
+ 11 files changed, 103 insertions(+), 31 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
-index 92f1248ef57ab4e9b9866cebf9ad7da27e801d39..d7e39538b3e55ab2a8b48ec098e35a190b0628bb 100644
+index 92f1248ef57ab4e9b9866cebf9ad7da27e801d39..57a4c40751f38f0cd969dc70c1054fb279b97896 100644
 --- a/crates/metal2vulkan-runtime/src/device.rs
 +++ b/crates/metal2vulkan-runtime/src/device.rs
-@@ -312,17 +312,19 @@ pub(crate) struct Core {
+@@ -312,17 +312,20 @@ pub(crate) struct Core {
      /// `floor::Capabilities::render_pass_inputs()`: renders through core `VkRenderPass` objects
      /// with own-inputs subpasses (set 3) rather than dynamic rendering, either because the device
      /// lacks the feedback loop or because it exposes `raster_order` without coherent tile images.
--    pub(crate) render_pass_inputs: bool,
-+    render_pass_inputs: bool,
++    /// This is the default. For a particular pass use [`Self::use_inputs`].
+     pub(crate) render_pass_inputs: bool,
      /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
      /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
      /// enable through it where it changes (`crate::command::Building::loop_needed`).
@@ -47,6 +49,16 @@ index 92f1248ef57ab4e9b9866cebf9ad7da27e801d39..d7e39538b3e55ab2a8b48ec098e35a19
      /// Device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`):
      /// every image's home is the general layout, and a pass, blit, copy or staging write uses an
      /// image there with no move ([`home`](Self::home)).
+@@ -624,8 +627,7 @@ pub(crate) struct Core {
+     /// attachment (set 3, `pipeline::INPUT_ATTACHMENT_SET` in the translator): [`layout`]'s sets
+     /// and push range with set 2 (the second-plane array's layout where the device holds it, else
+     /// an empty one) and set 3 after them, so a set or push recorded with another of the device's
+-    /// layouts serves a pipeline of it. `None` on a device with the attachment feedback loop,
+-    /// which reads its attachments through it (`crate::render_pass`).
++    /// layouts serves a pipeline of it. Reserved if any sample count uses subpass inputs.
+     ///
+     /// [`layout`]: Self::layout
+     pub(crate) inputs_layout: Option<vk::PipelineLayout>,
 @@ -1151,7 +1153,12 @@ impl Device {
          // On devices using render pass input attachments (either without the feedback loop, or
          // with `raster_order` and no coherent tile images), a fragment reads colour attachments in
@@ -266,6 +278,20 @@ index 0f8fff71c45cae84cbe312a7c2999cecb57e371a..1ddd9dad8d532d1413c03cb313cfc9ab
                  let mut rendering = self.pass.inheritance_rendering();
                  let inheritance =
                      vk::CommandBufferInheritanceInfo::default().push_next(&mut rendering);
+diff --git a/crates/metal2vulkan-runtime/src/tests/arrays.rs b/crates/metal2vulkan-runtime/src/tests/arrays.rs
+index e67f557fa3cb8611fcb9bc87d0bfcf6284564754..df10fdaa90068eea95b7303729f0042121625d02 100644
+--- a/crates/metal2vulkan-runtime/src/tests/arrays.rs
++++ b/crates/metal2vulkan-runtime/src/tests/arrays.rs
+@@ -499,7 +499,8 @@ mod on_device {
+                 false => 0,
+             };
+             let planes = core.translator.profile().second_planes();
+-            let inputs = core.render_pass_inputs;
++            let inputs = core.inputs_layout.is_some();
++            assert_eq!(inputs, core.use_inputs(1) || core.use_inputs(4), "{name}");
+             let made = (buffers, planes, inputs, core.arrays.fetch_elements);
+             let memory = unsafe {
+                 core.instance
 diff --git a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
 index fb6394a38ffdc0a67d783ddc7811d032131adfe4..a80c3e92766dd48c605334825d74bbbdb760948d 100644
 --- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
@@ -291,6 +317,55 @@ index fb6394a38ffdc0a67d783ddc7811d032131adfe4..a80c3e92766dd48c605334825d74bbbd
  /// Verified-clean ARM Mali r49p1 DDK `driverInfo` builds captured on MediaTek MT6991
  /// (Mali-G925 MC11) and MediaTek MT6899 (Mali-G720 MC7).
  const MALI_R49P1_03BET0_VERIFIED: &[&[u8]] = &[
+diff --git a/crates/metal2vulkan-runtime/src/tests/extended_range.rs b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
+index 7847002df24a2b1b16be32105112fbe7a12fcc64..cc13ce3d123c29c1258c8de1631aba28b8919f7f 100644
+--- a/crates/metal2vulkan-runtime/src/tests/extended_range.rs
++++ b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
+@@ -1620,14 +1620,15 @@ mod on_device {
+             let view = msaa
+                 .attachment(0, 0, None, 1)
+                 .unwrap_or_else(|e| panic!("{name}: attachment view: {e}"));
+-            if core.render_pass_inputs && msaa.takes_input() {
++            let inputs = core.use_inputs(SAMPLES);
++            if inputs && msaa.takes_input() {
+                 assert!(
+                     view.input(),
+                     "{name}: attachment view must keep INPUT_ATTACHMENT usage when \
+                      render_pass_inputs holds (feedback_loop={})",
+                     core.feedback_loop
+                 );
+-            } else if !core.render_pass_inputs {
++            } else if !inputs {
+                 assert!(
+                     !view.input(),
+                     "{name}: dynamic-rendering attachment view should strip INPUT_ATTACHMENT"
+@@ -1635,7 +1636,7 @@ mod on_device {
+             }
+             drop(view);
+ 
+-            if !core.render_pass_inputs && !core.tile_image_color_read {
++            if !inputs && !core.tile_reads(SAMPLES) {
+                 match device.new_render_pipeline_state(&pd, crate::tests::no_constexpr_samplers) {
+                     Err(Error::Translation { .. }) => return,
+                     Err(other) => {
+@@ -1647,7 +1648,7 @@ mod on_device {
+                     ),
+                 }
+             }
+-            if core.render_pass_inputs && !msaa.takes_input() {
++            if inputs && !msaa.takes_input() {
+                 return;
+             }
+ 
+@@ -1729,7 +1730,7 @@ mod on_device {
+             println!(
+                 "extended_range_shader_blend_msaa: {name}: feedback_loop={} render_pass_inputs={} \
+                  4x BGRA10_XR blend exact",
+-                core.feedback_loop, core.render_pass_inputs
++                core.feedback_loop, inputs
+             );
+             drop((cb, queue, state, resolved, msaa, buffers));
+         });
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
 index 1bf87bab4dd9e47fdd68bcdeb01ff79fa82ae175..9413ba42c84c4a6f65eed30312bf7796f0ff4d5e 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
