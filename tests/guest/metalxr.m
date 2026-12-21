@@ -29,7 +29,7 @@ static int check(const uint8_t *bytes, size_t row, uint8_t expected, const char 
   return 0;
 }
 
-enum Case { Released, Live, PlaneSizes, UnknownUsage };
+enum Case { Released, Live, PlaneSizes, UnknownUsage, ReaderFirst, SameFormatView, Writable, RenderView };
 
 static int render(IOSurfaceRef surface, enum Case test) {
   BOOL alias = test == Live || test == PlaneSizes;
@@ -42,14 +42,22 @@ static int render(IOSurfaceRef surface, enum Case test) {
     desc.usage = MTLTextureUsageShaderRead;
     id<MTLTexture> alpha = alias ? [device newTextureWithDescriptor:desc iosurface:surface plane:1] : nil;
     desc.pixelFormat = (MTLPixelFormat)550;
-    desc.usage = test == UnknownUsage ? MTLTextureUsageUnknown
-                                      : MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
-    id<MTLTexture> color = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
     id<MTLTexture> reader = nil;
+    if (test == ReaderFirst || test == SameFormatView) {
+      reader = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
+      if (test == SameFormatView) reader = [reader newTextureViewWithPixelFormat:desc.pixelFormat];
+    }
+    desc.usage = test == UnknownUsage || test == ReaderFirst ? MTLTextureUsageUnknown
+                                      : MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    if (test == Writable) desc.usage |= MTLTextureUsageShaderWrite;
+    id<MTLTexture> color = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
+    if (test == RenderView) color = [color newTextureViewWithPixelFormat:desc.pixelFormat];
     id<MTLComputePipelineState> sample = nil;
-    if (test == UnknownUsage) {
+    if (test == UnknownUsage || test == Writable || test == RenderView) {
       desc.usage = MTLTextureUsageShaderRead;
       reader = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
+    }
+    if (test >= UnknownUsage) {
       unsigned long size = 0;
       const uint8_t *lib = getsectiondata(&_mh_execute_header, "__DATA", "__metallib", &size);
       if (!reader || !lib || !size) return 1;
@@ -110,15 +118,10 @@ static int run(enum Case test) {
   if (!surface) return 1;
   int failed = render(surface, test);
   if (!failed && !IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL)) {
-    if (test == UnknownUsage) {
-      // Unknown includes ShaderWrite, so it still uses the storage image.
-      // Check the colour write reached the surface, even with a proxy texture.
-      const uint32_t *rgb = IOSurfaceGetBaseAddressOfPlane(surface, 0);
-      failed = !rgb || !rgb[0];
-    } else {
-      failed = check(IOSurfaceGetBaseAddressOfPlane(surface, 1), IOSurfaceGetBytesPerRowOfPlane(surface, 1),
-                     255, "IOSurface");
-    }
+    failed = check(IOSurfaceGetBaseAddressOfPlane(surface, 1), IOSurfaceGetBytesPerRowOfPlane(surface, 1),
+                   255, "IOSurface");
+    const uint32_t *rgb = IOSurfaceGetBaseAddressOfPlane(surface, 0);
+    if (!rgb || !rgb[0]) failed = 1;
     IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
   } else {
     failed = 1;
@@ -130,7 +133,7 @@ static int run(enum Case test) {
 int main(void) {
   @autoreleasepool {
     int failed = 0;
-    for (enum Case test = Released; test <= UnknownUsage; ++test) {
+    for (enum Case test = Released; test <= RenderView; ++test) {
       if (run(test)) {
         printf("metalxr: failed case %d\n", test);
         failed = 1;
