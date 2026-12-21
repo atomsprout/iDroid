@@ -30,12 +30,21 @@ public final class IconCacheTest {
     public static void main(String[] args) throws Exception {
         List<String> normal = Arrays.asList("--gpu", "socket", "--gpu-not", "cameracaptured");
         List<String> empty = new ArrayList<>();
-        check(IconCache.eligible(true, empty, normal));
-        check(!IconCache.eligible(false, empty, normal));
-        check(!IconCache.eligible(true, Arrays.asList("/bin/test"), normal));
-        check(!IconCache.eligible(true, empty, empty));
-        check(!IconCache.eligible(true, empty, Arrays.asList("--gpu-only", "CollectionsPoster")));
-        check(!IconCache.eligible(true, empty, Arrays.asList("--gpu-not", "backboardd")));
+        check(IconCache.eligible(true, empty, normal, empty));
+        check(!IconCache.eligible(false, empty, normal, empty));
+        check(!IconCache.eligible(true, Arrays.asList("/bin/test"), normal, empty));
+        check(!IconCache.eligible(true, empty, empty, empty));
+        check(!IconCache.eligible(true, empty, Arrays.asList("--gpu-only", "CollectionsPoster"), empty));
+        check(!IconCache.eligible(true, empty, Arrays.asList("--gpu-not", "backboardd"), empty));
+
+        check(!IconCache.eligible(true, empty, normal, Arrays.asList("--gpu-only", "CollectionsPoster")));
+        check(!IconCache.eligible(true, empty, normal, Arrays.asList("--home-cores", "--gpu-not", "backboardd")));
+        check(!IconCache.eligible(true, empty, normal, Arrays.asList("--gpu-not")));
+        check(!IconCache.eligible(true, empty, normal, Arrays.asList("/bin/test")));
+        check(IconCache.eligible(true, empty, normal, Arrays.asList("--only", "backboardd",
+                "--serial", "--gpu-only", "--gpu-not", "cameracaptured")));
+        check(IconCache.eligible(true, empty, normal, Arrays.asList("--mouse", "1", "--gpu-not",
+                "backboardd", "4", "5", "6")));
 
         Path home = Files.createTempDirectory("icon-test").toRealPath();
         try {

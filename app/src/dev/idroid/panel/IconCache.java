@@ -17,9 +17,21 @@ final class IconCache {
             + "systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache";
 
     // Leave requests pending for safe mode, diagnostics and CPU display boots.
-    static boolean eligible(boolean ios, List<String> program, List<String> gpu) {
-        return ios && program.isEmpty() && !gpu.isEmpty() && !gpu.contains("--gpu-only")
-                && !gpu.contains("backboardd");
+    static boolean eligible(boolean ios, List<String> program, List<String> gpu, List<String> extra) {
+        return ios && program.isEmpty() && !gpu.isEmpty() && unrestricted(gpu) && unrestricted(extra);
+    }
+
+    // A positional argument starts a custom program. Values can look like flags.
+    private static boolean unrestricted(List<String> args) {
+        for (int i = 0; i < args.size(); ) {
+            String option = args.get(i);
+            int width = BootStats.optionWidth(option);
+            if (!option.startsWith("-") || i + width > args.size()) return false;
+            if ("--gpu-only".equals(option)
+                    || ("--gpu-not".equals(option) && "backboardd".equals(args.get(i + 1)))) return false;
+            i += width;
+        }
+        return true;
     }
 
     // Called only before launchd. Keep the index and its bitmap store together.

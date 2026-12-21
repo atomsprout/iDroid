@@ -316,7 +316,7 @@ final class Kernel {
             cmd.add(customSerial);
         }
         String repairKey = IconCache.REBUILD + device.model;
-        boolean repair = IconCache.eligible(device.ios(), program, gpu)
+        boolean repair = IconCache.eligible(device.ios(), program, gpu, extra)
                 && panelPrefs.getBoolean(repairKey, false);
         if (repair) {
             try {
