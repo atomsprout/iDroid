@@ -16,7 +16,7 @@ Signed-off-by: Everett <everettjf@live.com>
  crates/metal2vulkan-runtime/src/reaper.rs     |   2 +-
  crates/metal2vulkan-runtime/src/render.rs     |  24 ++++
  .../src/tests/extended_range.rs               |  90 ++++++++++--
- crates/metal2vulkan-runtime/src/texture.rs    | 105 +++++++++++---
+ crates/metal2vulkan-runtime/src/texture.rs    | 106 ++++++++++++---
  crates/metal2vulkan/src/cache/mod.rs          |   4 +-
  .../src/lower/arith/extended_range.rs         | 128 +++++++++++++++++-
  .../src/lower/sampler/extended.rs             |  16 +++
@@ -27,7 +27,7 @@ Signed-off-by: Everett <everettjf@live.com>
  crates/metal2vulkan/src/lower/texture/slot.rs |   6 +-
  .../metal2vulkan/src/lower/texture/words.rs   |   4 +-
  .../src/tests/engine_extended_range/levels.rs |  13 +-
- 17 files changed, 411 insertions(+), 71 deletions(-)
+ 17 files changed, 411 insertions(+), 72 deletions(-)
 
 diff --git a/crates/metal2vulkan-conformance/known-gaps-rt.tsv b/crates/metal2vulkan-conformance/known-gaps-rt.tsv
 index 0a72a05ffdb091d286335347482c14e5371f286e..41d40b24c60a728bcca9e5ee1bd5bc19bdee0ef7 100644
@@ -121,7 +121,7 @@ index 9806f33b9535826cf56482bc2108ca9d4c9e1be6..ac164cf4fee6b30ad2b90b4b4f57d218
          format,
          PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10
 diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
-index 1ed3ed2ddab8c7dc79f7c6f6053a83e07f352600..ffde9dfae5ecd2ddd6856f5e1397b1b68874d60c 100644
+index 179c625edc6e618b4f04c58efa6416c7dd5ba619..03b6c83a113e7dfddb4cf564c26c8c86967d9c88 100644
 --- a/crates/metal2vulkan-runtime/README.md
 +++ b/crates/metal2vulkan-runtime/README.md
 @@ -2562,7 +2562,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
@@ -133,7 +133,7 @@ index 1ed3ed2ddab8c7dc79f7c6f6053a83e07f352600..ffde9dfae5ecd2ddd6856f5e1397b1b6
    pipelines encode its attachments' colour channels by the signed sRGB transfer and blend them
    in linear light, and the runtime refuses resolves (`RenderPassKind::Resolve`) of it because
    averaging the stored codes would mix nonlinear values.
-@@ -3232,15 +3232,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
+@@ -3234,15 +3234,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
    sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
    low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
    filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
@@ -170,7 +170,7 @@ index 1c714c5a340048d8b0177dfb331afe03c02cecd1..8e3547fa7701f942271d1ca99411120f
          backing: Backing,
      },
 diff --git a/crates/metal2vulkan-runtime/src/render.rs b/crates/metal2vulkan-runtime/src/render.rs
-index e043912bf9f37b3016d5c236a9f1f334dabe3a1d..efc0f1417f4e969d2f1d730a73c86b5f69409475 100644
+index afbaf690e9a31950e859b52fe24c0a814f6982e1..96e7a93a5316a0d98462f1178fe7e7962d2a0411 100644
 --- a/crates/metal2vulkan-runtime/src/render.rs
 +++ b/crates/metal2vulkan-runtime/src/render.rs
 @@ -1484,6 +1484,7 @@ impl crate::Device {
@@ -219,7 +219,7 @@ index e043912bf9f37b3016d5c236a9f1f334dabe3a1d..efc0f1417f4e969d2f1d730a73c86b5f
  /// among them: Metal reads it only for a post-tessellation vertex function, and ignores it for any
  /// other, as the translator does; the translation states such a function (`unbuilt`).
 diff --git a/crates/metal2vulkan-runtime/src/tests/extended_range.rs b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
-index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf5727bd1c46e 100644
+index 041b15c1b60848445cc6619b7b7224ede5ca5789..02245ddfef539f8a4df919dc47c2874addff9ac2 100644
 --- a/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 @@ -37,8 +37,7 @@
@@ -272,7 +272,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
          });
      }
  
-@@ -668,8 +679,16 @@ mod on_device {
+@@ -746,8 +757,16 @@ mod on_device {
              let gathers = ["x", "y", "z", "w"]
                  .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
              use TextureSwizzle::{Alpha, Blue, Red, Zero};
@@ -291,7 +291,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
                  let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
                  d.usage = TextureUsage::SHADER_READ;
                  d.storage_mode = StorageMode::Shared;
-@@ -679,7 +698,11 @@ mod on_device {
+@@ -757,7 +776,11 @@ mod on_device {
                      origin: [0; 3],
                      size: [W, H, 1],
                  };
@@ -304,7 +304,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
                  let row = u64::from(W) * texel_bytes;
                  (texture.replace_region(
                      whole,
-@@ -695,7 +718,24 @@ mod on_device {
+@@ -773,7 +796,24 @@ mod on_device {
                      .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                  assert_eq!(back, written, "{name}: {format:?}: the bytes come back");
  
@@ -330,7 +330,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
                  let texels: Vec<[u8; 8]> = (0..H)
                      .flat_map(|y| (0..W).map(move |x| texel_at(x, y)))
                      .collect();
-@@ -715,7 +755,7 @@ mod on_device {
+@@ -793,7 +833,7 @@ mod on_device {
                      // within `63/64` of a code step (the runtime's known gaps).
                      match format == PixelFormat::BGRA10XR && i % 2 == 1 {
                          false => {
@@ -339,7 +339,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
                                  true => lavapipe_sample(format, CODES[i]),
                                  false => *w,
                              };
-@@ -739,6 +779,32 @@ mod on_device {
+@@ -817,6 +857,32 @@ mod on_device {
                      assert_eq!(bits(got), bits(w), "{name}: {format:?}: gather {c}");
                  }
                  let got = run(&device, (&sample, &texture, &linear), &between)[0];
@@ -373,7 +373,7 @@ index 7847002df24a2b1b16be32105112fbe7a12fcc64..985247c6e52003bc14826308e4daf572
                  for c in 0..3 {
                      let mean = [(1, 0), (2, 0), (1, 1), (2, 1)]
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826244a7635 100644
+index 95d75f32c2dccb638ad581615eae7c7a54843ee7..4276dc1c22dec702becd4bcb43b65fbcf8875577 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -964,6 +964,8 @@ impl Drop for Views {
@@ -479,7 +479,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
                  let looped = sampled.filter(|_| image.looped());
                  // SAFETY: the texture's views are live; its image, and a chroma plane's or its
                  // second plane's, are in their home layouts whenever work uses them, the upload
-@@ -4793,6 +4825,13 @@ struct Kept<'a> {
+@@ -4800,6 +4832,13 @@ struct Kept<'a> {
      counters: Option<&'a Counters>,
  }
  
@@ -493,7 +493,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
  /// [`plan`]'s plan, its answers from `kept`.
  fn plan_from(
      core: &Core,
-@@ -4830,8 +4869,17 @@ fn planned(
+@@ -4837,8 +4876,17 @@ fn planned(
              cause,
          })
      };
@@ -512,7 +512,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          return Err(gap(TextureFormatCause::Conversion));
      }
      // The parts the device profile alone decides, from the descriptor's format, type, swizzle and
-@@ -5061,6 +5109,12 @@ fn listed(
+@@ -5068,6 +5116,12 @@ fn listed(
              view_formats.push(alias.format);
          }
      }
@@ -525,7 +525,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
      plan.view_formats = view_formats;
      plan.extended = extend && written && !plan.storage && (stored || alias.is_some());
      if plan.extended {
-@@ -5277,13 +5331,6 @@ fn form(
+@@ -5293,13 +5347,6 @@ fn form(
      if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
          chroma_pairs_use(d, usage)?;
      }
@@ -539,7 +539,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
      let word = (TextureWord::of(pf, d.swizzle))
          .ok_or_else(|| gap(TextureFormatCause::Word))?
          .0;
-@@ -5300,8 +5347,10 @@ fn form(
+@@ -5316,8 +5363,10 @@ fn form(
      }
      let mapping = (formats::vk_format(pf, &usages, profile))
          .map_err(|_| gap(TextureFormatCause::FormatQuery))?;
@@ -552,7 +552,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          if d.texture_type != TextureType::Type2D || d.mipmap_level_count != 1 {
              return Err(gap(TextureFormatCause::Conversion));
          }
-@@ -5884,6 +5933,7 @@ fn second_plane(
+@@ -5900,6 +5949,7 @@ fn second_plane(
          unsafe { make(core, d, shape, plan, bind) }.map_err(|unmade| unmade.error(d))?;
      core.counters.rise(Gauge::Textures);
      let plane = Arc::new(Image {
@@ -560,7 +560,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          core: Arc::clone(core),
          image,
          backing,
-@@ -8251,6 +8301,9 @@ impl Texture {
+@@ -8267,6 +8317,9 @@ impl Texture {
          let inner = &self.inner;
          let p = &inner.descriptor;
          let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
@@ -570,7 +570,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          // Metal answers nil for every view of a memoryless texture.
          if p.storage_mode == StorageMode::Memoryless {
              return Err(Error::Refused(Refusal::MemorylessView));
-@@ -8528,7 +8581,15 @@ impl Texture {
+@@ -8554,7 +8607,15 @@ impl Texture {
          let shadow = ShadowView::of(image, &plan, index, shape.view_type, range);
          let index = match index {
              Some(index) => {
@@ -587,13 +587,13 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
                  let looped = sampled.filter(|_| image.looped());
                  // SAFETY: the view's image views are live; the image, and its second plane, are in
                  // their home layouts whenever work uses them; a second plane is made only where
-@@ -10160,9 +10221,14 @@ pub(crate) trait TextureObject {
+@@ -10186,9 +10247,13 @@ pub(crate) trait TextureObject {
          self.object().alias
      }
  
 -    /// A sampled slot of an integer-backed photo plane must decode the codes.
-+    /// A sampled slot of a padded photo plane or BGR10_XR_sRGB must decode its codes.
-     /// Precompiled functions and argument-buffer handles cannot select that variant.
+-    /// Precompiled functions cannot select a conversion variant.
++    /// Sampled slots for padded photo planes and BGR10_XR_sRGB decode their codes.
      fn sampled_codes(&self) -> Option<AliasForm> {
 +        if self.descriptor().texture_type == TextureType::Type2D
 +            && self.descriptor().pixel_format == PixelFormat::BGR10XRSRGB
@@ -603,7 +603,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          if self.emulation() != FormatEmulation::ExtendedRange {
              return None;
          }
-@@ -12102,6 +12168,9 @@ impl Device {
+@@ -12137,6 +12202,9 @@ impl Device {
          d: &TextureDescriptor,
      ) -> Result<crate::surface::PlanePlan, Error> {
          let plan = self.prepare(d)?.1.unextended();
@@ -613,7 +613,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
          if plan.attachment_word.is_some() {
              return Err(Error::Unsupported(Gap::TextureFormat {
                  pixel_format: d.pixel_format,
-@@ -12145,6 +12214,9 @@ impl Device {
+@@ -12180,6 +12248,9 @@ impl Device {
          let core = self.core();
          let d = *descriptor;
          let checked = self.prepare(&d).and_then(|(shape, plan, usage)| {
@@ -623,7 +623,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
              // With no index, a plane shaders reach is reached through its views alone.
              if index.is_some() && !reached(d.pixel_format, usage) {
                  return Err(Error::Refused(Refusal::TextureIndex { index }));
-@@ -12205,6 +12277,7 @@ impl Device {
+@@ -12240,6 +12311,7 @@ impl Device {
                  })
              });
          let image = Arc::new(Image {
@@ -632,7 +632,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..937b9e359f4b4a2d54c7c1935a1bb826
              image: made.image,
              backing: made.backing,
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index d3fdbc346d03f47b7a381ca3314fe7c9913c9593..9879b15078a93c4e52ab6922dbb8bea1a4cf6c0d 100644
+index 33d5bb3553ec8f61c927f1e34566e0216a8023ce..c3034eb9923113b6b89fbc69ebb58a6f81dd4f86 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -60,7 +60,7 @@ mod tests;
@@ -648,8 +648,8 @@ index d3fdbc346d03f47b7a381ca3314fe7c9913c9593..9879b15078a93c4e52ab6922dbb8bea1
  /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
  /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
  /// keeps no history.
--pub const RUNTIME_VERSION: u32 = 2655;
-+pub const RUNTIME_VERSION: u32 = 2658;
+-pub const RUNTIME_VERSION: u32 = 2659;
++pub const RUNTIME_VERSION: u32 = 2660;
  
  /// Writes a digest as lowercase hex.
  pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
@@ -838,10 +838,10 @@ index d1ba0c31fd1be9a7ec51755b739a0504d24953af..1822138eb4acf2a89fbe892bce8e68af
              let zero = fsplat(fb, f, 0.0)?;
              let neg = fb.binary(BinOp::FOrdLessThan, v, zero)?;
 diff --git a/crates/metal2vulkan/src/lower/sampler/extended.rs b/crates/metal2vulkan/src/lower/sampler/extended.rs
-index 3695c5aeab2993631518ead24bceb0a89de8501a..90e8d45a19ad1b1b1d69e90b8e31857b7a774ade 100644
+index 09d965da31b4cd0ea3e9367d13a9fc3ffce23e51..d37b0b3ad96e0bb2188dc29c9fcf7003aab01a89 100644
 --- a/crates/metal2vulkan/src/lower/sampler/extended.rs
 +++ b/crates/metal2vulkan/src/lower/sampler/extended.rs
-@@ -999,6 +999,22 @@ pub(super) fn filtered(
+@@ -1081,6 +1081,22 @@ pub(super) fn filtered(
              bilinear(fb, [t00, t01, t10, t11], (fx, fy))?
          }
      };
@@ -865,7 +865,7 @@ index 3695c5aeab2993631518ead24bceb0a89de8501a..90e8d45a19ad1b1b1d69e90b8e31857b
  }
  
 diff --git a/crates/metal2vulkan/src/lower/sampler/select.rs b/crates/metal2vulkan/src/lower/sampler/select.rs
-index 292b014a3316ca256eae60d478ea83ff07cbaf72..c5da77552b96b185a6d4530700eee301ac4aa0d5 100644
+index d95b9324d233bdee6f11fa4a499133dd45af42a6..f3e2da577edf3a07c0d3375a10b5f76443370787 100644
 --- a/crates/metal2vulkan/src/lower/sampler/select.rs
 +++ b/crates/metal2vulkan/src/lower/sampler/select.rs
 @@ -1281,9 +1281,15 @@ fn select_extended(
@@ -951,10 +951,10 @@ index a0e027046bd86210b015916b268a9781f5250d46..ae572ca80ac83cc0222b136adcbadc89
      } else {
          v
 diff --git a/crates/metal2vulkan/src/lower/texture/mod.rs b/crates/metal2vulkan/src/lower/texture/mod.rs
-index 95f7b2cb34beb88dada1935e1d00416c61477db9..2b81b2e8c748585f2a759a8c5c9664ded2191050 100644
+index 90c4aec523c062a56b02bf6c88d16d59afd0ec52..137659f5deddad2eb0eccfb03b3f7f6bb71427c4 100644
 --- a/crates/metal2vulkan/src/lower/texture/mod.rs
 +++ b/crates/metal2vulkan/src/lower/texture/mod.rs
-@@ -821,6 +821,9 @@ impl TextureStrategy {
+@@ -827,6 +827,9 @@ impl TextureStrategy {
              TextureStrategy::Write(w) => {
                  96 + if w.guard { 48 } else { 0 }
                      + if w.image.heap() { 40 } else { 0 }
@@ -965,10 +965,10 @@ index 95f7b2cb34beb88dada1935e1d00416c61477db9..2b81b2e8c748585f2a759a8c5c9664de
                          crate::lower::arith::extended_range::ENCODE_WORDS
                      } else {
 diff --git a/crates/metal2vulkan/src/lower/texture/slot.rs b/crates/metal2vulkan/src/lower/texture/slot.rs
-index c63a87ddc242e8a5967fab984f28de21ebea68ce..3f0cfcf154b128768e758794f07d4fd5cf407e19 100644
+index 204e3a0546a3852ef2981f7fa2f775e85fa149c8..b2a5969906980b763d39355eff1164de76961304 100644
 --- a/crates/metal2vulkan/src/lower/texture/slot.rs
 +++ b/crates/metal2vulkan/src/lower/texture/slot.rs
-@@ -1438,9 +1438,9 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
+@@ -1463,9 +1463,9 @@ pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
          && decl.dim == Dim::D2
          && !decl.arrayed
          && !decl.multisampled
