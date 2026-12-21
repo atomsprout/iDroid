@@ -29,7 +29,10 @@ static int check(const uint8_t *bytes, size_t row, uint8_t expected, const char 
   return 0;
 }
 
-enum Case { Released, Live, PlaneSizes, UnknownUsage, ReaderFirst, SameFormatView, Writable, RenderView };
+enum Case {
+  Released, Live, PlaneSizes, UnknownUsage, ReaderFirst, SameFormatView, Writable, RenderView,
+  TargetOnlyView, LegacyReader, CaseCount
+};
 
 static int render(IOSurfaceRef surface, enum Case test) {
   BOOL alias = test == Live || test == PlaneSizes;
@@ -43,17 +46,21 @@ static int render(IOSurfaceRef surface, enum Case test) {
     id<MTLTexture> alpha = alias ? [device newTextureWithDescriptor:desc iosurface:surface plane:1] : nil;
     desc.pixelFormat = (MTLPixelFormat)550;
     id<MTLTexture> reader = nil;
-    if (test == ReaderFirst || test == SameFormatView) {
+    // The guest sends usage 0x8 alone unchanged. The host treats it as ShaderRead.
+    if (test == LegacyReader) desc.usage = (MTLTextureUsage)0x8;
+    if (test == ReaderFirst || test == SameFormatView || test == LegacyReader) {
       reader = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
       if (test == SameFormatView) reader = [reader newTextureViewWithPixelFormat:desc.pixelFormat];
     }
     desc.usage = test == UnknownUsage || test == ReaderFirst ? MTLTextureUsageUnknown
                                       : MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    if (test == TargetOnlyView || test == LegacyReader) desc.usage = MTLTextureUsageRenderTarget;
     if (test == Writable) desc.usage |= MTLTextureUsageShaderWrite;
     id<MTLTexture> color = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
-    if (test == RenderView) color = [color newTextureViewWithPixelFormat:desc.pixelFormat];
+    if (test == RenderView || test == TargetOnlyView)
+      color = [color newTextureViewWithPixelFormat:desc.pixelFormat];
     id<MTLComputePipelineState> sample = nil;
-    if (test == UnknownUsage || test == Writable || test == RenderView) {
+    if (test == UnknownUsage || test == Writable || test == RenderView || test == TargetOnlyView) {
       desc.usage = MTLTextureUsageShaderRead;
       reader = [device newTextureWithDescriptor:desc iosurface:surface plane:0];
     }
@@ -133,7 +140,7 @@ static int run(enum Case test) {
 int main(void) {
   @autoreleasepool {
     int failed = 0;
-    for (enum Case test = Released; test <= RenderView; ++test) {
+    for (enum Case test = Released; test < CaseCount; ++test) {
       if (run(test)) {
         printf("metalxr: failed case %d\n", test);
         failed = 1;
