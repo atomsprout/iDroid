@@ -177,7 +177,7 @@ index 2dfbbc8480345ca94ca2c0a7843818be5ca3dc17..9093c5fdaf391f36da80149665d2b2ab
                  // which this state can lower again as storage buffers for a dispatch that needs
                  // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
 diff --git a/crates/metal2vulkan-runtime/src/tests/extended_range.rs b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
-index 7847002df24a2b1b16be32105112fbe7a12fcc64..bc1a4cd559bf0f44b768a80b77e2d4a728b6b5a8 100644
+index cc13ce3d123c29c1258c8de1631aba28b8919f7f..041b15c1b60848445cc6619b7b7224ede5ca5789 100644
 --- a/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 +++ b/crates/metal2vulkan-runtime/src/tests/extended_range.rs
 @@ -512,13 +512,51 @@ mod on_device {
@@ -482,7 +482,7 @@ index 3209650fd427bbe2685c5079ba3c1fc8e1bd0f1a..5f0101ffe71f53132eaf17a66d1aa089
          assert!(form(&profile, &d, usage).is_err());
          d.mipmap_level_count = 1;
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac62a5ee436 100644
+index f27e21e0b10cb71698cbe96a63629c5eb7a32271..95d75f32c2dccb638ad581615eae7c7a54843ee7 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
 @@ -3673,6 +3673,7 @@ impl Plan {
@@ -493,7 +493,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac6
              extended: false,
              alias: None,
              view_formats: self.view_formats.clone(),
-@@ -5066,6 +5067,15 @@ fn listed(
+@@ -5072,6 +5073,15 @@ fn listed(
      if plan.extended {
          plan.usage |= vk::ImageUsageFlags::STORAGE;
          plan.alias = alias;
@@ -509,7 +509,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac6
      }
      plan
  }
-@@ -8424,6 +8434,16 @@ impl Texture {
+@@ -8430,6 +8440,16 @@ impl Texture {
                  alias.format == image.format || image.view_formats.contains(&alias.format)
              })
              .filter(|_| image.usage.contains(vk::ImageUsageFlags::STORAGE));
@@ -526,7 +526,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac6
          if !usable.contains(vk::ImageUsageFlags::SAMPLED) {
              plan.sampled = None;
          }
-@@ -10161,7 +10181,7 @@ pub(crate) trait TextureObject {
+@@ -10167,7 +10187,7 @@ pub(crate) trait TextureObject {
      }
  
      /// A sampled slot of an integer-backed photo plane must decode the codes.
@@ -535,7 +535,7 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac6
      fn sampled_codes(&self) -> Option<AliasForm> {
          if self.emulation() != FormatEmulation::ExtendedRange {
              return None;
-@@ -10219,6 +10239,15 @@ pub(crate) trait TextureObject {
+@@ -10225,6 +10245,15 @@ pub(crate) trait TextureObject {
          (inner.stores() && !inner.storage_reads).then_some(inner.descriptor.pixel_format)
      }
  
@@ -552,15 +552,15 @@ index a86f1e81ec83cc6e932902fd903111149b88bb76..e4f9cd6b8e9d0617d16676baa4de2ac6
      /// element its resource ID names, where it is written through its storage alias
      /// ([`alias`](Self::alias)), which only a slot of a variant that declares the alias reaches;
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index d3fdbc346d03f47b7a381ca3314fe7c9913c9593..f7782bc55a00b8719561e72bd55ebb1f7652e121 100644
+index 47c8d5c30b82613ccd94d1725482da5e8413ec94..33d5bb3553ec8f61c927f1e34566e0216a8023ce 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 641;
  /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
  /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
  /// keeps no history.
--pub const RUNTIME_VERSION: u32 = 2655;
-+pub const RUNTIME_VERSION: u32 = 2657;
+-pub const RUNTIME_VERSION: u32 = 2656;
++pub const RUNTIME_VERSION: u32 = 2659;
  
  /// Writes a digest as lowercase hex.
  pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
