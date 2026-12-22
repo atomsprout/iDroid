@@ -1217,6 +1217,19 @@ void sync_display_timing() {
   }
 }
 
+// fwprep runs newfs_apfs -C against a blank sparse disk first. A synthesized
+// AppleAPFSMedia exists only once the container has its superblock (the same
+// NXSB check as makeDisk in tools/fwprep/data.go).
+bool formatted_container() {
+  std::string disk = std::string(path::root()) + "/../disks/disk0s1";
+  int fd = open(disk.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return false;
+  char magic[4];
+  bool formatted = pread(fd, magic, sizeof magic, 32) == sizeof magic && !memcmp(magic, "NXSB", 4);
+  close(fd);
+  return formatted;
+}
+
 // The disk's size is the phone's storage, where the files are: statfs answers that storage's
 // free space, and Settings takes the used space as the disk's size less that. The registry
 // is made ahead of time, maybe on another machine, so its size (128 GB) is replaced here.
@@ -1232,6 +1245,8 @@ void size_disk() {
     auto& n = g_nodes[i];
     if (n.id > top) top = n.id;
     if (n.cls != "IOMedia" && n.cls != "AppleAPFSVolume") continue;
+    if (n.cls == "IOMedia" && conforms(n, "AppleAPFSMedia") && identity::homeview() && !formatted_container())
+      std::erase(n.chain, "AppleAPFSMedia");
     for (auto& kv : n.props.dict)
       if (kv.first == "Size") kv.second.num = size;
     if (whole_disk < 0 && n.cls == "IOMedia") {
