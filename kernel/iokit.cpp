@@ -1885,11 +1885,18 @@ std::vector<int> children_in(int i, int bit) {
   return r;
 }
 
+const std::string& effective_name(const Node& n, std::string& storage) {
+  storage = volume_label(n);
+  return storage.empty() ? n.name : storage;
+}
+
 bool name_matches(const Node& n, const std::string& want) {
-  if (n.name == want) return true;
+  std::string storage;
+  const auto& name = effective_name(n, storage);
+  if (name == want) return true;
   // name@unit
   size_t at = want.find('@');
-  if (at != std::string::npos && n.name == want.substr(0, at)) return true;
+  if (at != std::string::npos && name == want.substr(0, at)) return true;
   if (const Value* c = n.props.get("compatible")) {
     const std::string& s = c->s;
     for (size_t p = 0; p < s.size();) {
@@ -1919,8 +1926,9 @@ int from_path(const std::string& path) {
     // The power plane hangs services under IOPowerConnection objects, which are not
     // published here: resolve the last component among the services.
     std::string last = rest.substr(rest.rfind('/') + 1);
+    std::string storage;
     for (size_t k = 0; k < g_nodes.size(); ++k)
-      if ((g_nodes[k].planes & 1) && (g_nodes[k].name == last || g_nodes[k].cls == last) && published(g_nodes[k]))
+      if ((g_nodes[k].planes & 1) && (effective_name(g_nodes[k], storage) == last || g_nodes[k].cls == last) && published(g_nodes[k]))
         return static_cast<int>(k);
     return -1;
   }
@@ -1961,7 +1969,8 @@ std::string path_of(int i, const std::string& plane) {
   int bit = plane_bit(plane);
   std::vector<std::string> comps;
   int stop = bit == 2 ? g_dt_root : 0;
-  for (int c = i; c >= 0 && c != stop; c = g_nodes[c].parent) comps.push_back(g_nodes[c].name);
+  std::string storage;
+  for (int c = i; c >= 0 && c != stop; c = g_nodes[c].parent) comps.push_back(effective_name(g_nodes[c], storage));
   std::string r = plane + ":";
   if (comps.empty()) return r + "/";
   for (auto it = comps.rbegin(); it != comps.rend(); ++it) r += "/" + *it;
@@ -5246,7 +5255,8 @@ bool apfs_volume(const char* bsd, std::string* name, std::string* uuid) {
     const Value* b = n.props.get("BSD Name");
     if (!b || b->t != Value::kString || b->s != bsd) continue;
     const Value* u = n.props.get("UUID");
-    if (name) *name = n.name;
+    std::string storage;
+    if (name) *name = effective_name(n, storage);
     if (uuid) *uuid = u && u->t == Value::kString ? u->s : "";
     return true;
   }
@@ -5439,8 +5449,8 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
     }
     case 2810: case 2843: {  // get_name(_in_plane)
       if (!need_node()) return true;
-      auto label = volume_label(g_nodes[node]);
-      const std::string& nm = label.empty() ? g_nodes[node].name : label;
+      std::string storage;
+      const auto& nm = effective_name(g_nodes[node], storage);
       out.cstr(nm.c_str(), nm.size() + 1);
       return true;
     }

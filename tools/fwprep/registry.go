@@ -493,7 +493,7 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 		// HomeView's newfs_apfs looks up both the partition scheme and
 		// its media when usermanagerd creates the guest profile. Reserve
 		// index 7 for that User volume (see kernel/iokit.cpp).
-		container.chain = append(container.chain, "AppleAPFSContainerScheme")
+		container.chain = cat(container.chain[1:], "AppleAPFSContainer", "AppleAPFSContainerScheme", "IOPartitionScheme")
 		container.children = append(container.children, volume("disk0s1s8", "User", "Guest", true, false, ""))
 	}
 	physical := &regNode{name: "APPLE SSD", class: "IOMedia", chain: media, planes: 1, id: id.take(),
@@ -1025,7 +1025,7 @@ func stampFor(dt *dtNode) string {
 	} else if strings.HasPrefix(cstr(m), "iPad") {
 		return padRegistryVersion
 	} else if cstr(m) == "HomeAccessory17,1" {
-		return "homeview-1\n"
+		return "homeview-2\n"
 	} else if cstr(m) == "AppleTV14,1" {
 		return "tv-1\n"
 	}

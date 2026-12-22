@@ -2075,6 +2075,23 @@ static void test_user_volume() {
   expect("guest User role", inbandFrom(std::string(reply.payload.begin(), reply.payload.end())) ==
                                  std::string("\x02\0", 2), 1);
   expect("repeat guest volume request", create().ret, 0);
+  auto lookup = [](const std::string& name) {
+    std::string filter;
+    putCStr(filter, ("<dict><key>IONameMatch</key><string>" + name + "</string></dict>").c_str());
+    return ask_port(2873, mig::Kobj::kIoMain, 0, filter);
+  };
+  const auto volume = lookup(request + 56);
+  expect("find volume by persona name", volume != ~0ull, 1);
+  if (volume != ~0ull) {
+    std::string result, plane, path;
+    expect("read volume name", ask(2810, volume, {}, &result), 0);
+    expect("name round trip", cstrFrom(result) == request + 56 && lookup(cstrFrom(result)) == volume, 1);
+    putCStr(plane, "IOService");
+    expect("read guest path", ask(2826, volume, plane, &result), 0);
+    expect("path uses persona", cstrFrom(result) == std::string("IOService:/AppleAPFSContainer/") + (request + 56), 1);
+    putCStr(path, cstrFrom(result).c_str());
+    expect("path round trip", ask_port(2809, mig::Kobj::kIoMain, 0, path) == volume, 1);
+  }
   request[56] = '1';
   expect("preserve existing guest volume", create().ret != 0, 1);
   g_test_homeview = false;
@@ -2198,10 +2215,15 @@ int main() {
       {"props", Val::dictOf({})},
       {"children", Val::arrOf({})},
   });
+  Val guest = Val::dictOf({
+      {"name", Val("Guest")}, {"class", Val("AppleAPFSVolume")},
+      {"chain", Val::arrOf({Val("AppleAPFSVolume"), Val("IOService")})},
+      {"id", Val(24)}, {"planes", Val(1)},
+  });
   Val apfs = Val::dictOf({
       {"name", Val("AppleAPFSContainer")}, {"class", Val("AppleAPFSContainer")},
       {"chain", Val::arrOf({Val("AppleAPFSContainer"), Val("IOService")})},
-      {"id", Val(23)}, {"planes", Val(1)},
+      {"id", Val(23)}, {"planes", Val(1)}, {"children", Val::arrOf({guest})},
   });
   Val keystore = Val::dictOf({
       {"name", Val("AppleKeyStore")},

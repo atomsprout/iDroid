@@ -101,7 +101,8 @@ func TestHomeViewRegistry(t *testing.T) {
 				t.Errorf("wrong guest volume %s %v %v", n.class, bsd, role)
 			}
 		case "AppleAPFSContainer":
-			scheme = slices.Contains(n.chain, "AppleAPFSContainerScheme")
+			scheme = slices.Equal(n.chain, []string{"AppleAPFSContainer", "AppleAPFSContainerScheme", "IOPartitionScheme",
+				"IOStorage", "IOService", "IORegistryEntry", "OSObject"})
 		case "Container":
 			media = slices.Contains(n.chain, "AppleAPFSMedia")
 		case "keyboard":
