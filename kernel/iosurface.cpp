@@ -739,7 +739,7 @@ bool detach(uint32_t id) {
 
 enum class Access { Attachment, Read, LockWrite, UnlockWrite };
 
-uint64_t pin_local(uint32_t id, Access access = Access::Attachment) {
+uint64_t pin_local(uint32_t id, Access access) {
   std::lock_guard<std::mutex> hold(g_local_lock);
   for (auto& l : g_local) {
     if (l.id != id) continue;
@@ -995,7 +995,7 @@ void* map_state_page(uint32_t id, bool in_ram, uint64_t ram_at) {
   return p == MAP_FAILED ? nullptr : p;
 }
 
-// Pins a live surface's global refcount and shared state page across KV file I/O so
+// Pins a live surface's global refcount and shared state page across KV file I/O or a GPU call so
 // drop_global cannot unlink ios-<id>-kv or recycle the slot, and a concurrent detach
 // cannot unmap the state page before attachment metadata is published. QuiesceGuard
 // stays active until drop_global finishes so an exiting sibling cannot park this thread
@@ -1008,7 +1008,7 @@ struct SurfacePin {
   uint64_t state_addr;
   void* temp_state;
 
-  explicit SurfacePin(uint32_t id_)
+  explicit SurfacePin(uint32_t id_, Access access = Access::Attachment)
       : id(id_), pinned(false), local_pinned(false), state_addr(0), temp_state(nullptr) {
     bool in_ram = false;
     uint64_t ram_at = 0;
@@ -1023,10 +1023,11 @@ struct SurfacePin {
       }
     }
     if (!pinned) return;
-    state_addr = pin_local(id);
+    state_addr = pin_local(id, access);
     if (state_addr) {
       local_pinned = true;
-    } else {
+    } else if (access == Access::Attachment) {
+      // Only attachment methods can work without a live local client.
       temp_state = map_state_page(id, in_ram, ram_at);
       state_addr = reinterpret_cast<uint64_t>(temp_state);
     }
@@ -1627,13 +1628,13 @@ uint64_t trap(uint32_t index, const uint64_t* p) {
       if (p[2] && !vm::range_in_guest(p[2], 4)) return static_cast<uint32_t>(kIOReturnBadArgument);
       bool read_only = p[1] & 1;
       const Access access = read_only ? Access::Read : (index == 2 ? Access::LockWrite : Access::UnlockWrite);
-      const uint64_t addr = pin_local(id, access);
+      SurfacePin pin(id, access);
+      const uint64_t addr = pin.state_addr;
       if (!addr) return static_cast<uint32_t>(kIOReturnNotFound);
       // A surface the GPU works on in place: its pixels hold what the GPU drew once the lock
       // is given, and what a CPU writes under it the GPU reads at its next use.
       if (index == 2 && word(addr, kStOnGpu)->load(std::memory_order_relaxed)) gpu::surface_lock(id, read_only);
       uint32_t seed = (index == 3 && !read_only) ? word(addr, kStSeed)->fetch_add(1) + 1 : word(addr, kStSeed)->load();
-      unpin_local(id);
       if (p[2]) memcpy(reinterpret_cast<void*>(p[2]), &seed, 4);
       return 0;
     }

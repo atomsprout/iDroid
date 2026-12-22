@@ -22,9 +22,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -150,7 +152,10 @@ uint32_t released_surfaces(std::span<const uint32_t> ids) {
   }
   return mask;
 }
-void surface_lock(uint32_t, bool) {}
+std::function<void()> g_during_lock;
+void surface_lock(uint32_t, bool) {
+  if (g_during_lock) g_during_lock();
+}
 uint32_t g_published = 0;
 void surface_publish(uint32_t id) { g_published = id; }
 }  // namespace gpu
@@ -1840,7 +1845,33 @@ int main() {
           const uint64_t rel_kv[6] = {kv_id};
           const uint64_t rel_ram[6] = {ram_id};
           iosurface::trap(5, rel_kv);
-          iosurface::trap(5, rel_ram);
+          // Suspend the trap at its GPU call. Drop the last client from
+          // another thread and try to reuse the lowest RAM range.
+          auto allocate_range = [&]() -> uint64_t {
+            std::vector<uint8_t> made;
+            if (iosurface::method(0, {}, "", &p, out, made) || made.size() < 0x28) return 0;
+            uint64_t pixels, offset = 0;
+            uint32_t id;
+            memcpy(&pixels, made.data(), 8);
+            memcpy(&id, made.data() + 0x18, 4);
+            const uint64_t release[6] = {id};
+            bool ok = iosurface::ram_pixels(id, pixels, 1, &offset);
+            iosurface::trap(5, release);
+            return ok ? offset : 0;
+          };
+          uint64_t during = 0;
+          gpu::g_during_lock = [&] {
+            std::thread releaser([&] {
+              if (!iosurface::trap(5, rel_ram)) during = allocate_range();
+            });
+            releaser.join();
+          };
+          alarm(30);
+          bool locked = !iosurface::trap(2, writer);
+          alarm(0);
+          gpu::g_during_lock = {};
+          check(locked && during && during != at && allocate_range() == at,
+                "an in-flight lock keeps its RAM range until the trap returns");
         }
         // A buffer deallocator can run after the final CPU release. The
         // first range must stay reserved until the host acknowledges it.
