@@ -260,20 +260,6 @@ build_bundle() {
     : > "$W/wire-version-$WIRE"
     codesign --force --sign - "$W"
     echo "built $W"
-    # tvOS uses the same Metal client, without the iOS clock icon hook.
-    local TV=$GPU_OUT/bundle-tv/reims-graphics.bundle
-    rm -rf "$TV"; mkdir -p "$TV"
-    xcrun clang++ -arch arm64e -isysroot "$SDK" -miphoneos-version-min="$MIN" -fobjc-arc \
-        -Wl,-objc_stubs_small -bundle -undefined dynamic_lookup \
-        -framework Metal -framework Foundation -framework IOKit -framework IOSurface \
-        -F "$COMPAT" -framework IOGPU "$OBJ"/*.o -o "$TV/reims-graphics.ios"
-    xcrun vtool -set-build-version tvos "${TVOS_MIN:-27.0}" "${TVOS_MIN:-27.0}" -replace \
-        -output "$TV/reims-graphics" "$TV/reims-graphics.ios"
-    rm "$TV/reims-graphics.ios"
-    sed -e 's/MacOSX/AppleTVOS/' "$SRC/Info.plist" > "$TV/Info.plist"
-    : > "$TV/wire-version-$WIRE"
-    codesign --force --sign - "$TV"
-    echo "built $TV"
     # macOS's: reims-vgpu's own guest bundle build (arm64e + arm64 universal, Contents/MacOS layout).
     local M=$GPU_OUT/bundle-mac
     rm -rf "$M"; mkdir -p "$M"

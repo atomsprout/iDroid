@@ -472,7 +472,7 @@ public final class SettingsActivity extends Activity {
     private boolean available(Page p) {
         Device current = Device.current(this);
         switch (p) {
-            case CONTROLS: return current != Device.WATCH;
+            case CONTROLS: return current.ios() || current == Device.MAC;
             case APPS: return current.ios() || current == Device.MAC;
             case HARDWARE: return current.ios() || Build.VERSION.SDK_INT >= 37;
             case MAC_DESKTOP: return current == Device.MAC;

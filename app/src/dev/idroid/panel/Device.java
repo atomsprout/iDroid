@@ -10,10 +10,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
- * Each device has its own firmware (tools/fwprep/install.go lists the same members).
+ * Each device has its own firmware. tools/fwprep/install.go lists the downloadable ones.
  * The iPhone uses files/ itself. Apple Watch, iPad and Mac use files/watch/, files/pad/
- * and files/mac/ respectively. An imported TV uses files/tv/. The guide's welcome step or Settings selects one device at
- * a time and records its model in files/device, absent for the phone.
+ * and files/mac/ respectively. An imported TV uses files/tv/. The welcome screen or Settings
+ * selects one device at a time and records its model in files/device, absent for the phone.
  */
 enum Device {
     PHONE("iPhone14,7", "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,

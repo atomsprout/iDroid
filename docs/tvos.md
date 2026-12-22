@@ -13,11 +13,14 @@ The Apple TV entry appears only when a prepared root is present.
 
 ## Requirements
 
-- Follow [Building](building.md) for the Android SDK, NDK, Go and GPU tools.
+- Use a debuggable APK from this revision with fwprep, gpu-host and the Watch
+  Metal bundle. The standard APK build supplies these. You can also follow
+  [Building](building.md) to build your own APK with the same signing key.
+- On macOS 27 install Xcode command line tools, Go, Python 3 and adb.
   Use a device that can run the [GPU host](../gpu/README.md) with its stock
   Vulkan driver. This path requires the GPU and the usual Android child process
   limit adjustment. Keep the device awake and USB debugging connected.
-- Allow 22 GiB free on Android during installation and about 25 GiB on the Mac
+- Allow 22 GiB free on Android during installation and about 32 GiB on the Mac
   for the OTA, extracted files and temporary archive, in addition to the build.
 - Start with a fresh, trusted System volume and matching device tree. Keep both
   outside version control. A prepared shared cache cannot be prepared twice.
@@ -36,21 +39,19 @@ mkdir -p work/tvos
 work/tvos/extract ota "$OTA" work/tvos/system DeviceTree.j255ap.im4p
 ```
 
-### Building and importing
+### Importing
 
 ```sh
-export ANDROID_SERIAL=...  # from adb devices
-scripts/build.sh
-scripts/build-fwprep.sh
-scripts/gpu-sources.sh
-scripts/build-gpu.sh lib bundle host
-scripts/build-apk.sh
-adb install -r build/apk/idroid.apk
+adb devices
+export ANDROID_SERIAL=...  # select the target phone
 scripts/tvos.sh work/tvos/system work/tvos/DeviceTree.j255ap.im4p
 ```
 
-Use a debuggable APK with the TV Metal bundle and fwprep. To update an existing
-installation use the same signing key. Uninstalling iDroid deletes all guests.
+Uninstalling iDroid deletes all guests. To update an existing installation,
+use the same signing key. The importer checks the device tree with the APK’s
+fwprep and uses Xcode’s vtool to retarget iDroid’s own Watch graphics client
+for tvOS. Only the imported guest stores that copy. If a future APK changes
+the GPU protocol, this experimental guest may need a fresh import.
 The script expands hard links into separate files, stages a compressed archive on
 the device, then runs the APK's own fwprep in its private directory. Allow several
 minutes. It refuses to overwrite an installed TV. If an interrupted import leaves
@@ -59,7 +60,8 @@ a staging tree, clear just that tree with
 
 ### Using the remote
 
-Reopen iDroid and choose **Apple TV 4K** on the welcome screen. With another
+If the welcome screen was open during import, fully close iDroid first.
+Open iDroid and choose **Apple TV 4K** on the welcome screen. With another
 guest already active, long-press iDroid's launcher icon and choose
 **Settings → Device → Apple TV 4K**.
 
