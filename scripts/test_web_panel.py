@@ -111,5 +111,36 @@ class ControlBody(unittest.TestCase):
         self.assertEqual(seen.get("response"), 204)
         self.assertEqual(calls, [("key", "power")])
 
+
+class RemoteKeys(unittest.TestCase):
+    def test_tv_controls_are_opt_in(self):
+        import io
+        for tv, mode in [(False, b"touch"), (True, b"tv")]:
+            handler_class = web_panel.make_handler(None, tv=tv)
+            handler = object.__new__(handler_class)
+            handler.path = "/"
+            handler.wfile = io.BytesIO()
+            handler.send_response = lambda code: None
+            handler.send_header = lambda *args: None
+            handler.end_headers = lambda: None
+            handler.do_GET()
+            self.assertIn(b'<body class="' + mode + b'">', handler.wfile.getvalue())
+
+    def test_key_pairs(self):
+        import struct
+        from unittest.mock import patch
+        bridge = web_panel.PanelBridge("localhost", 27242)
+        with patch.object(bridge, "send_raw", return_value=True) as send, patch.object(web_panel.time, "sleep"):
+            for name, page, usage in [
+                ("up", 7, 82), ("down", 7, 81), ("left", 7, 80), ("right", 7, 79),
+                ("select", 7, 40), ("back", 7, 41), ("play", 12, 205),
+                ("tv", 12, 96), ("home", 12, 64),
+            ]:
+                send.reset_mock()
+                self.assertTrue(bridge.key(name))
+                self.assertEqual([struct.unpack("<5I", call.args[0]) for call in send.call_args_list],
+                                 [(web_panel.KEY, page, usage, down, 0) for down in (1, 0)])
+
+
 if __name__ == "__main__":
     unittest.main()
