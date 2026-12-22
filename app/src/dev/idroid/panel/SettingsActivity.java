@@ -2206,7 +2206,8 @@ public final class SettingsActivity extends Activity {
         boolean now = d == Device.current(this);
         Dialogs.danger(Dialogs.builder(this)
                 .setTitle(getString(R.string.settings_delete_system_confirm, d.system, d.name))
-                .setMessage(getString(R.string.settings_delete_system_confirm_detail, d.name)
+                .setMessage((d == Device.TV ? getString(R.string.settings_delete_tv_confirm_detail)
+                        : getString(R.string.settings_delete_system_confirm_detail, d.name))
                         + (now ? "\n\n" + getString(R.string.settings_delete_system_running, d.name) : ""))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.settings_delete_system_delete, (dialog, which) -> {
