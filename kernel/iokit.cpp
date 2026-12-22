@@ -8,6 +8,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/xattr.h>
 #include <ctime>
 #include <fcntl.h>
 #include <unistd.h>
@@ -1771,9 +1772,45 @@ uint64_t read_gpu_utilization(bool allow_sample) {
   return g_gpu_busy->last_util;
 }
 
+// HomeView has one extra, directory-backed User volume. newfs_apfs and
+// usermanagerd run in separate processes. Store its name on the root directory
+// so it survives a reboot but is removed with the installed system.
+constexpr char kUserLabel[] = "user.idroid.apfs-guest";
+constexpr uint32_t kUserVolume = 7;
+
+bool persona_label(const char* s) {
+  for (int i = 0; i < 36; ++i) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (s[i] != '-') return false;
+    } else if (!s[i] || !strchr("0123456789ABCDEFabcdef", s[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string user_label() {
+  char label[36];
+  if (lgetxattr(path::root(), kUserLabel, label, sizeof label) != 36 || !persona_label(label)) return {};
+  return std::string(label, sizeof label);
+}
+
+std::string volume_label(const Node& n) {
+  if (n.cls != "AppleAPFSVolume" || n.name != "Guest" || !identity::homeview()) return {};
+  return user_label();
+}
+
 const Value& node_properties(int node, Value& snapshot, const uint32_t* generation = nullptr,
                              bool sample_gpu = true) {
   const Value& props = g_nodes[node].props;
+  if (auto label = volume_label(g_nodes[node]); !label.empty()) {
+    snapshot = props;
+    Value name;
+    name.t = Value::kString;
+    name.s = label;
+    set_prop(snapshot, "FullName", name);
+    return snapshot;
+  }
   uint32_t rate_us = 0;
   const bool has_rate = motion_sensor_rate_override(node, &rate_us);
   const bool is_fastpath = motion_sensor_is_fastpath(node);
@@ -5402,7 +5439,8 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
     }
     case 2810: case 2843: {  // get_name(_in_plane)
       if (!need_node()) return true;
-      const std::string& nm = g_nodes[node].name;
+      auto label = volume_label(g_nodes[node]);
+      const std::string& nm = label.empty() ? g_nodes[node].name : label;
       out.cstr(nm.c_str(), nm.size() + 1);
       return true;
     }
@@ -6000,12 +6038,30 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       } else if (cls == "IOHIDResource") {
         out.ret = async ? kIOReturnUnsupported : button_method(*conn, selector, scalars, inband);
         if (out.ret) return true;
+      } else if (cls == "AppleAPFSContainer" && selector == 0 && inband.size() == 504 && inband_out == 4 &&
+                 identity::homeview()) {
+        // 24V669 newfs_apfs: the 504-byte create request carries the
+        // persona's UUID string at byte 56. The reply is a zero-based index.
+        const char* label = inband.data() + 56;
+        if (memcmp(inband.data(), "apfsuuid", 8) || label[36] || !persona_label(label)) {
+          out.ret = kIOReturnBadArgument;
+          return true;
+        }
+        if (lsetxattr(path::root(), kUserLabel, label, 36, XATTR_CREATE) != 0 &&
+            (errno != EEXIST || user_label() != label)) {
+          out.ret = kIOReturnNoSpace;
+          return true;
+        }
+        memcpy(obytes.data(), &kUserVolume, 4);
       } else if (cls == "AppleAPFSContainer" && selector == 9 && inband.size() >= 4 && inband_out >= 2) {
         // volume role (APFS_VOL_ROLE_*, u16) by 0-based volume index, in the volumes' order
         uint32_t idx;
         memcpy(&idx, inband.data(), 4);
-        static const uint16_t kRoles[] = {0x1, 0x40, 0x10, 0x8, 0xC0, 0x100, 0x140};
-        if (idx >= 7) { out.ret = kIOReturnNotFound; return true; }
+        static const uint16_t kRoles[] = {0x1, 0x40, 0x10, 0x8, 0xC0, 0x100, 0x140, 0x2};
+        if (idx >= std::size(kRoles) || (idx == kUserVolume && !identity::homeview())) {
+          out.ret = kIOReturnNotFound;
+          return true;
+        }
         memcpy(obytes.data(), &kRoles[idx], 2);
       } else if (cn.type == kHidFastPathClientType) {
         // 0 opens, 1 closes, 2 copies the latest event into the mapping (u32 size, the

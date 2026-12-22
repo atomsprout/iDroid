@@ -90,6 +90,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * every watch is about as large as the largest is in the hand, and sharp.
      */
     private final TvRemote remote;
+    private final boolean homeView;
     private final boolean watch;
     private final boolean mac;
     private static final float WATCH_FILL = 0.70f;
@@ -338,6 +339,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         super(context);
         Device device = Device.current(context);
         watch = device == Device.WATCH;
+        homeView = device == Device.HOMEVIEW;
         mac = device == Device.MAC;
         int slop = ViewConfiguration.get(context).getScaledTouchSlop();
         remote = device == Device.TV ? new TvRemote(slop) : null;
@@ -1400,8 +1402,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
-        // Neither WindowServer nor PineBoard writes the iOS home-ready marker.
-        if (mac || remote != null) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
+        // None of WindowServer, PineBoard or BreadBoard writes the iOS home-ready marker.
+        if (mac || remote != null || homeView) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
         return BootWait.panelReady(connected, ready, bootShown, now - connectedAt, readyAtLatest);
     }
 
