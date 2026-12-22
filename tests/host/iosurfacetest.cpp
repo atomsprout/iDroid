@@ -151,6 +151,8 @@ uint32_t released_surfaces(std::span<const uint32_t> ids) {
   return mask;
 }
 void surface_lock(uint32_t, bool) {}
+uint32_t g_published = 0;
+void surface_publish(uint32_t id) { g_published = id; }
 }  // namespace gpu
 }  // namespace idroid
 
@@ -1717,6 +1719,34 @@ int main() {
           memcpy(&ram_id, ram_made.data() + 0x18, 4);
           memcpy(&ram_alloc, ram_made.data() + 0x20, 8);
           memcpy(&kv_id, kv_made.data() + 0x18, 4);
+
+          // A port export refreshes only a GPU-backed surface whose producer
+          // still holds a write lock. A nested read or write can end first.
+          auto published = [&](uint32_t expected) {
+            gpu::g_published = 0;
+            ipc::g_next_port = 17;
+            std::vector<uint8_t> reply;
+            bool ok = iosurface::method(35, {ram_id}, "", nullptr, out, reply) == 0;
+            ipc::g_next_port = 0;
+            if (ok) iosurface::port_gone(ram_id);
+            return ok && gpu::g_published == expected;
+          };
+          const uint64_t writer[6] = {ram_id}, reader[6] = {ram_id, 1};
+          check(!iosurface::trap(2, writer) && published(0) && !iosurface::trap(3, writer),
+                "no publication before GPU registration");
+          uint64_t at, bytes;
+          if (iosurface::pages_for_gpu(ram_id, ram_pixels, ram_alloc, &at, &bytes)) {
+            iosurface::unhold(ram_id);
+            check(!iosurface::trap(2, reader) && published(0) && !iosurface::trap(3, reader),
+                  "no publication from a read lock");
+            check(!iosurface::trap(2, writer) && published(ram_id) &&
+                      !iosurface::trap(2, reader) && !iosurface::trap(3, reader) && published(ram_id) &&
+                      !iosurface::trap(2, writer) && !iosurface::trap(3, writer) && published(ram_id) &&
+                      !iosurface::trap(3, writer) && published(0),
+                  "each export during a write refreshes the GPU until the last writer unlocks");
+          } else {
+            check(false, "register surface for port export");
+          }
 
           auto verify_unlocked_during = [&](uint32_t sel, const std::string& arg, const char* label) {
             alarm(30);
