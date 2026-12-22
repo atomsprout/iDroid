@@ -971,6 +971,17 @@ func jobCmd(args []string) (result error) {
 	if *islandFill != "" && *islandFill != "yes" && *islandFill != "no" {
 		usage()
 	}
+	// The TV has no phone helpers, IPA migration or phone-specific cache updates.
+	if isTV(*root) {
+		clearSetAside(*root)
+		if err := disableDaemons(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), false); err != nil {
+			return err
+		}
+		if err := pruneLaunchdCache(*root); err != nil {
+			return err
+		}
+		return refreshSoftPacga(*root, pacgaProbe)
+	}
 	// macOS has its own offline launchd pruning (pruneMacLaunchd) and no iOS guest daemons,
 	// so `fwprep job` refreshes macOS launchd pruning, shared-cache patches, our Mac
 	// jobs (after cache repairs, which may re-prune launchd from .orig), and the login

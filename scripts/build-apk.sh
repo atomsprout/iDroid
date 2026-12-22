@@ -110,6 +110,11 @@ if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.
     cp -R build/gpu/bundle-watch/reims-graphics.bundle "$O/assets/gpu-watch/"
     GPU_ASSETS="$GPU_ASSETS assets/gpu-watch"
   fi
+  if [ -d build/gpu/bundle-tv/reims-graphics.bundle ]; then
+    mkdir -p "$O/assets/gpu-tv"
+    cp -R build/gpu/bundle-tv/reims-graphics.bundle "$O/assets/gpu-tv/"
+    GPU_ASSETS="$GPU_ASSETS assets/gpu-tv"
+  fi
   # macOS Metal bundle (Contents/MacOS layout), where it is built.
   if [ -d build/gpu/bundle-mac/reims-graphics.bundle ]; then
     mkdir -p "$O/assets/gpu-mac"

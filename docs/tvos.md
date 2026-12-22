@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Experimental tvOS boot over ADB
+# Apple TV 4K on Android (experimental)
 
-This developer workflow runs an Apple TV 4K guest on an arm64 Android device.
-It targets **AppleTV14,1 (J255AP), tvOS 27.3 build 24K312**. A Mac prepares the
-files and displays a remote through the existing web panel. Android runs the
-guest processes and renders the frames. The guest lives under
-`/data/local/tmp/idroid-tv` as the shell user, separate from the APK and the
-usual phone shell root. The APK's setup wizard does not install tvOS.
+iDroid can run **AppleTV14,1 (J255AP), tvOS 27.3 build 24K312**.
+After a one-time import, select Apple TV 4K like any installed device and use
+the Android screen as a remote. The APK runs the guest and displays it locally.
+You can disconnect the computer after import. The separate `files/tv/` home
+keeps the phone, tablet, Mac and watch guests intact.
+
+Apple distributes this build as an OTA instead of an IPSW. It needs a Mac for
+LZRaven decompression. The Android firmware downloader cannot handle it.
+The Apple TV entry appears only when a prepared root is present.
 
 ## Requirements
 
@@ -33,7 +36,7 @@ mkdir -p work/tvos
 work/tvos/extract ota "$OTA" work/tvos/system DeviceTree.j255ap.im4p
 ```
 
-### Building and booting
+### Building and importing
 
 ```sh
 export ANDROID_SERIAL=...  # from adb devices
@@ -41,47 +44,40 @@ scripts/build.sh
 scripts/build-fwprep.sh
 scripts/gpu-sources.sh
 scripts/build-gpu.sh lib bundle host
-scripts/tvos.sh prepare work/tvos/system work/tvos/DeviceTree.j255ap.im4p
-scripts/tvos.sh start
+scripts/build-apk.sh
+adb install -r build/apk/idroid.apk
+scripts/tvos.sh work/tvos/system work/tvos/DeviceTree.j255ap.im4p
 ```
 
-Run `prepare` once. It refuses to overwrite an existing TV directory. It packs
-the System volume, uploads it and runs iDroid's cache preparation on the device.
-Allow several minutes. `start` refreshes the binaries and prepares the Data
-volume, preserving the guest's settings between boots. For diagnostics use
-`adb shell tail -n 30 /data/local/tmp/idroid-tv/boot.log` and the adjacent
-`host.log`.
+Use a debuggable APK with the TV Metal bundle and fwprep. To update an existing
+installation use the same signing key. Uninstalling iDroid deletes all guests.
+The script expands hard links into separate files, stages a compressed archive on
+the device, then runs the APK's own fwprep in its private directory. Allow several
+minutes. It refuses to overwrite an installed TV. If an interrupted import leaves
+a staging tree, clear just that tree with
+`adb shell run-as dev.idroid.panel rm -rf files/tv/import` once the import has stopped.
 
-### Remote
+### Using the remote
 
-```sh
-python3 -m venv build/tv-panel
-. build/tv-panel/bin/activate
-python3 -m pip install Pillow
-scripts/tvos.sh panel
-```
+Reopen iDroid and choose **Apple TV 4K** on the welcome screen. With another
+guest already active, long-press iDroid's launcher icon and choose
+**Settings → Device → Apple TV 4K**.
 
-![Web remote controls](tvos-remote.png)
+The first boot can take a minute. The TV is landscape.
+The whole screen acts as a clickpad, including the area beside the picture.
 
-Open [the local viewer](http://127.0.0.1:8080/). Use the buttons or the arrow
-keys, Enter to select, Escape to go back, Home for the TV button and Space for
-Play/Pause. A new guest defaults the TV button to the Home Screen. The panel
-receives full 3840 × 2160 frames over USB and scales them for viewing. Expect
-a lower frame rate than a local display. The web viewer carries no audio.
-There is no Siri, physical remote pairing or protected video playback support.
-Apple Account services and third-party apps are outside this workflow.
-On the Pixel 10 Pro the Photos tile is black when focused. Its preview and
-the unfocused icon render. [CarrySeed reports the same limitation](https://github.com/everettjf/carryseed/blob/4ad341dae89db57b74d53ae87a2e8c8661dbc287/KNOWN-ISSUES.md#carryseed-on-the-mac).
+| Action | Touch | Keyboard or D-pad |
+| --- | --- | --- |
+| Move focus | Swipe once in the direction of travel | Arrow |
+| Select | Tap anywhere | Enter or center |
+| Back | Android Back | Escape |
+| TV button (Home by default) | Hold, then release | Home |
+| Play/Pause | | Space or media Play/Pause |
 
-### Stop and remove
+Use the normal device switcher to return to another guest. Delete the TV from
+Settings like any installed system.
 
-Close the viewer with Ctrl-C, then run `scripts/tvos.sh stop`. To boot the
-same guest later, run `start` and `panel` again. Stop this guest before using
-other shell boot scripts, whose cleanup may target all shell guests.
+### Limits
 
-To permanently delete this TV's files, including its Data volume, or discard an
-incomplete preparation, run the following only after stopping the guest.
-
-```sh
-adb shell rm -rf /data/local/tmp/idroid-tv
-```
+Use hardware rendering. Apple Account services, app installation, protected video,
+Siri, HDMI mode switching and guest audio are outside this experiment.

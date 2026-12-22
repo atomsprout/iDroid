@@ -22,8 +22,7 @@ HTML_PAGE = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>iDroid</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iDroid (Docker)</title>
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   body {
@@ -51,28 +50,14 @@ HTML_PAGE = """<!doctype html>
   }
   button:hover { background: #333; }
   .meta { font-size: 12px; color: #888; }
-  .tv .phone, .touch .remote { display: none; }
-  .tv #screen { pointer-events: none; width: min(92vw, 132vh); aspect-ratio: 16 / 9; }
-  .tv #stage { border-radius: 8px; }
-  .remote button { min-width: 44px; min-height: 44px; }
 </style>
 </head>
-<body class="__MODE__">
+<body>
   <div id="stage">
-    <img id="screen" src="/stream.mjpg" alt="Guest screen" draggable="false">
-    <div id="status">Booting... waiting for backboardd framebuffer</div>
+    <img id="screen" src="/stream.mjpg" alt="iOS screen" draggable="false">
+    <div id="status">Booting iOS... waiting for backboardd framebuffer</div>
   </div>
-  <div class="bar remote" aria-label="TV remote">
-    <button onclick="sendKey('back')">Back</button>
-    <button onclick="sendKey('left')" aria-label="Left">←</button>
-    <button onclick="sendKey('up')" aria-label="Up">↑</button>
-    <button onclick="sendKey('select')">Select</button>
-    <button onclick="sendKey('down')" aria-label="Down">↓</button>
-    <button onclick="sendKey('right')" aria-label="Right">→</button>
-    <button onclick="sendKey('play')">Play / Pause</button>
-    <button onclick="sendKey('tv')">Home</button>
-  </div>
-  <div class="bar phone">
+  <div class="bar">
     <button onclick="homeSwipe()">Home Swipe</button>
     <button onclick="sendKey('power')">Wake / Power</button>
     <button onclick="sendKey('volup')">Vol +</button>
@@ -154,18 +139,6 @@ img.addEventListener('pointerup', endPointer);
 img.addEventListener('pointercancel', endPointer);
 
 function sendKey(name) { post('/api/key', {name}); }
-if (document.body.classList.contains('tv')) {
-  const keys = new Map(Object.entries({
-    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-    Enter: 'select', Escape: 'back', Home: 'tv', ' ': 'play',
-  }));
-  document.addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || !keys.has(e.key)) return;
-    if (e.target.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
-    e.preventDefault();
-    sendKey(keys.get(e.key));
-  });
-}
 function homeSwipe() { post('/api/swipe', {x0: 0.5, y0: 0.995, x1: 0.5, y1: 0.4, duration: 0.25}); }
 function controlCenter() { post('/api/swipe', {x0: 0.85, y0: 0.0, x1: 0.85, y1: 0.45, duration: 0.25}); }
 
@@ -179,8 +152,8 @@ async function pollStatus() {
     } else {
       statusEl.style.display = 'flex';
       statusEl.textContent = s.connected
-        ? 'Connected to panel link; waiting for first frame...'
-        : 'Booting... waiting for backboardd panel link';
+        ? 'Connected to panel link; waiting for first iOS frame...'
+        : 'Booting iOS... waiting for backboardd panel link (port 27042)';
       metaEl.textContent = s.connected ? 'Waiting for first frame...' : 'Waiting for backboardd...';
     }
   } catch (e) {}
@@ -197,15 +170,6 @@ KEY_CODES = {
     "volup": (0x0C, 0xE9),
     "voldown": (0x0C, 0xEA),
     "home": (0x0C, 0x40),
-    # On tvOS Menu (0x40) goes back. The TV button (0x60) goes Home.
-    "tv": (0x0C, 0x60),
-    "play": (0x0C, 0xCD),
-    "select": (7, 0x28),
-    "back": (7, 0x29),
-    "right": (7, 0x4F),
-    "left": (7, 0x50),
-    "down": (7, 0x51),
-    "up": (7, 0x52),
 }
 
 
@@ -378,9 +342,7 @@ def _reject_constant(name: str):
     raise InvalidControl(f"{name} is not a number the panel can use")
 
 
-def make_handler(bridge: PanelBridge, tv: bool = False):
-    page = HTML_PAGE.replace("__MODE__", "tv" if tv else "touch").encode("utf-8")
-
+def make_handler(bridge: PanelBridge):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -409,7 +371,7 @@ def make_handler(bridge: PanelBridge, tv: bool = False):
 
         def do_GET(self):
             if self.path in ("/", "/index.html"):
-                body = page
+                body = HTML_PAGE.encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -453,11 +415,8 @@ def make_handler(bridge: PanelBridge, tv: bool = False):
                 try:
                     while True:
                         with bridge.cond:
-                            while bridge.jpeg is None:
-                                bridge.cond.wait()
-                            # Browsers may wait for the next part before showing
-                            # a still frame. Resend it if the guest stays idle.
-                            bridge.cond.wait_for(lambda: bridge.frames != last_seq, timeout=1.0)
+                            while bridge.frames == last_seq or bridge.jpeg is None:
+                                bridge.cond.wait(timeout=2.0)
                             jpg = bridge.jpeg
                             last_seq = bridge.frames
                         self.wfile.write(
@@ -535,12 +494,11 @@ def main():
     ap.add_argument("--panel-port", type=int, default=27042)
     ap.add_argument("--listen-host", default="0.0.0.0")
     ap.add_argument("--listen-port", type=int, default=8080)
-    ap.add_argument("--tv", action="store_true", help="show the TV remote and enable keyboard navigation")
     args = ap.parse_args()
 
     bridge = PanelBridge(args.panel_host, args.panel_port)
     bridge.start()
-    srv = ThreadingHTTPServer((args.listen_host, args.listen_port), make_handler(bridge, args.tv))
+    srv = ThreadingHTTPServer((args.listen_host, args.listen_port), make_handler(bridge))
     print(f"[web-panel] listening on http://{args.listen_host}:{args.listen_port}", flush=True)
     srv.serve_forever()
 
