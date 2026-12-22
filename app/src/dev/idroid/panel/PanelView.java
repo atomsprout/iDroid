@@ -106,8 +106,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      * An iPad's panel is larger than a phone's screen shows well: two fingers make it larger
      * and move it (the view, not iPadOS: its panel keeps its size, and a touch still lands
      * where the finger is on the picture). A button in the corner gives the two fingers back
-     * to iPadOS, for its own pinches, and takes them again. A phone's panel fills this screen
-     * and a watch has its case: neither has this.
+     * to iPadOS, for its own pinches, and takes them again. On TV the remote uses one
+     * finger, so two fingers always control the view without a toggle.
      */
     private final ZoomButton zoomButton;  // iPad only
     private static final float ZOOM_MOST = 4f, ZOOM_BUTTON_DP = 44f, ZOOM_BUTTON_MARGIN_DP = 14f;
@@ -817,7 +817,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         int l, t, r, b;
         PanelLink target;
         synchronized (lock) {
-            if (zoomButton != null && zoom > 1f) {
+            if (zoom > 1f) {
                 // Larger, about the point the fingers left in the middle; never further than
                 // its own edge, so no side of the view is empty that the panel could fill.
                 w *= zoom;
@@ -2333,6 +2333,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (remote != null) {
             int key = remote.touch(e.getActionMasked(), e.getX(), e.getY(),
                     e.getEventTime() - e.getDownTime(), ViewConfiguration.getLongPressTimeout());
+            // Let the remote see POINTER_DOWN first so it cancels the pending click.
+            // Keep the entire pinch, including the last finger up, in the view.
+            if (zoomTouch(e)) return true;
             if (key != 0 && showsIos()) tvPress(key);
             return true;
         }

@@ -76,6 +76,12 @@ The whole screen acts as a clickpad, including the area beside the picture.
 | TV button (Home by default) | Hold, then release | Home |
 | Play/Pause | | Space or media Play/Pause |
 
+For small text, spread two fingers to magnify the entire TV picture up to 4×.
+Drag with both fingers to pan the enlarged picture. Pinch inward to fit and
+recenter it. The picture moves only along edges that extend beyond the phone.
+Lift both fingers before using the one-finger remote again. Zooming changes
+only the view on Android, so the guest keeps its resolution and focus.
+
 Use the normal device switcher to return to another guest. Delete the TV from
 Settings like any installed system.
 
