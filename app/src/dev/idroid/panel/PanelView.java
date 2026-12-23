@@ -1424,7 +1424,9 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
         // None of WindowServer, PineBoard or BreadBoard writes the iOS home-ready marker.
-        if (mac || remote != null || homeView) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
+        // A companion can already have a live face when the phone reopens it.
+        // Carousel does not publish SpringBoard's home-ready marker either.
+        if (mac || remote != null || homeView || WatchActivity.companion) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
         return BootWait.panelReady(connected, ready, bootShown, now - connectedAt, readyAtLatest);
     }
 

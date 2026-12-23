@@ -345,16 +345,21 @@ enum Device {
 
     /** The device the app is now. */
     static Device current(Context c) {
+        if (WatchActivity.companion) return WATCH;
         Device d = current;
         if (d != null) return d;
-        d = PHONE;
+        current = selected(c);
+        return current;
+    }
+
+    static Device selected(Context c) {
+        Device d = PHONE;
         try {
             String name = new String(Files.readAllBytes(choice(c).toPath()), StandardCharsets.UTF_8).trim();
             for (Device x : values()) if (x.model.equals(name)) d = x;
         } catch (IOException e) {
             // no choice made: the phone
         }
-        current = d;
         return d;
     }
 

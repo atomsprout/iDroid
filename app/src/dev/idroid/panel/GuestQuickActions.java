@@ -203,6 +203,15 @@ final class GuestQuickActions {
         ImageButton pin = button(mediaRow, R.drawable.nav_pin,
                 pinned ? R.string.nav_unpin : R.string.nav_pin, activity::toggleScreenPin);
         if (pinned) pin.setColorFilter(activity.getColor(R.color.accent));
+        if (WatchActivity.available(activity)) {
+            LinearLayout companion = row(box);
+            button(companion, R.drawable.nav_watch, R.string.companion_open, () -> {
+                activity.unpinIfPinned();
+                activity.startActivity(new Intent(activity, WatchActivity.class));
+            });
+            button(companion, R.drawable.nav_remote, R.string.companion_remote,
+                    () -> CompanionRemote.show(activity, Device.WATCH));
+        }
         LinearLayout bottom = row(box);
         button(bottom, R.drawable.nav_switch, R.string.nav_switch, () -> {
             activity.unpinIfPinned();

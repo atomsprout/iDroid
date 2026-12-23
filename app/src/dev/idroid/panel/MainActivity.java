@@ -22,7 +22,7 @@ import android.window.OnBackInvokedDispatcher;
  * of this one's, with its sound. The Android volume keys are the phone's volume keys; there
  * is no side button (iOS is set not to lock: tools/fwprep/data.go).
  */
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     static final String ACTION_MAC_RESTARTED = "dev.idroid.panel.MAC_RESTARTED";
     /** Wait before re-hiding unexpectedly visible bars so transient swipe peeks are not fought. */
     private static final long IMMERSIVE_REHIDE_DELAY_MS = 500;
@@ -222,6 +222,7 @@ public final class MainActivity extends Activity {
         android.widget.FrameLayout all = new android.widget.FrameLayout(this);
         all.addView(panel);
         all.addView(watchCase = new WatchCase(this, panel, () -> link));
+        if (WatchActivity.companion) WatchActivity.addControls(this, all);
         return all;
     }
 
@@ -372,6 +373,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (WatchActivity.companion && (!WatchActivity.available(this) || Setup.needed(this))) {
+            finish();
+            return;
+        }
         visible = self;
         if (!Device.current(this).wifiBridge()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
@@ -1335,6 +1340,11 @@ public final class MainActivity extends Activity {
 
     private void openSetup(PanelLink startLink) {
         if (link != startLink || isFinishing() || isDestroyed()) return;
+        if (WatchActivity.companion) {
+            android.widget.Toast.makeText(this, R.string.companion_failed, android.widget.Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         startActivity(new android.content.Intent(this, SetupActivity.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                         | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -1343,6 +1353,11 @@ public final class MainActivity extends Activity {
 
     private void showBootFailure(PanelLink startLink, Kernel.State state, boolean gpu) {
         if (link != startLink || isFinishing() || isDestroyed()) return;
+        if (WatchActivity.companion) {
+            android.widget.Toast.makeText(this, R.string.companion_failed, android.widget.Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         Device device = Device.current(this);
         String detail;
         if (state == Kernel.State.NO_FIRMWARE)

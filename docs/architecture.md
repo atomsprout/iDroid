@@ -131,7 +131,20 @@ mode when left alone) unless Settings says it is on its charger.
 
 In the app, `Device` names the devices; the watch's root, firmware and logs are under
 `files/watch/`, the phone's where they always were, and the settings switch between them
-(one runs at a time). The watch's panel is drawn a whole number of times its
+(a switch stops the running systems). With both installed, the iPhone's guest quick
+actions also open a companion watch. This private Android task runs in the same package's
+`:watch` process, so its kernel handle, panel, audio and foreground service are independent.
+It reads the saved phone selection without changing it. A file lock serializes companion
+startup with device changes, and cleanup of a companion is restricted to native children
+in the watch's working directories. Its display has a separate abstract socket on both
+the direct GPU path and the relay used to reconnect.
+
+The remote reads the peer's live display power and sends Home or Digital Crown through
+its private panel link. Both guests can also use the host's loopback network, which other
+Android applications share. This does not implement Apple pairing, WatchConnectivity,
+account sync or health data transfer.
+
+The watch's panel is drawn a whole number of times its
 own pixels inside a case (`WatchCase`), whose Digital Crown turns under a finger: the panel
 link's `IDCR` message, which ikernel hands on as a scroll event.
 

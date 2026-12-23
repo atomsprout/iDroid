@@ -22,4 +22,15 @@
     <string name="nav_back">返回</string>
     <string name="nav_switcher">多工</string>
     <string name="nav_output">Android 媒體輸出</string>
+    <string name="companion_open">打開 Apple Watch</string>
+    <string name="companion_remote">遙控</string>
+    <string name="companion_return">返回 iPhone</string>
+    <string name="companion_failed">無法啟動伴隨手錶。請確認 iPhone 正在執行且已設定好 watchOS。</string>
+    <string name="companion_crown">按下數位錶冠</string>
+    <string name="companion_home">前往主畫面</string>
+    <string name="companion_refresh">重新整理</string>
+    <string name="companion_connecting">正在查詢螢幕狀態…</string>
+    <string name="companion_on">螢幕已亮起</string>
+    <string name="companion_off">螢幕已關閉</string>
+    <string name="companion_unavailable">尚未連線。請先打開兩個系統。</string>
 </resources>
