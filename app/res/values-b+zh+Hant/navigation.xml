@@ -29,6 +29,9 @@
     <string name="companion_crown">按下數位錶冠</string>
     <string name="companion_home">前往主畫面</string>
     <string name="companion_refresh">重新整理</string>
+    <string name="companion_sending">正在等待另一部裝置回應…</string>
+    <string name="companion_received">對端面板已收到按鍵。%1$s。</string>
+    <string name="companion_unconfirmed">未確認按鍵是否送達，請先檢查另一部裝置再重試。</string>
     <string name="companion_connecting">正在查詢螢幕狀態…</string>
     <string name="companion_on">螢幕已亮起</string>
     <string name="companion_off">螢幕已關閉</string>

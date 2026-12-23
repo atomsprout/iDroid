@@ -32,6 +32,9 @@
     <string name="companion_crown">按下数码表冠</string>
     <string name="companion_home">前往主屏幕</string>
     <string name="companion_refresh">刷新</string>
+    <string name="companion_sending">正在等待另一台设备响应…</string>
+    <string name="companion_received">对端面板已收到按键。%1$s。</string>
+    <string name="companion_unconfirmed">未确认按键是否送达，请先检查另一台设备再重试。</string>
     <string name="companion_connecting">正在查询屏幕状态…</string>
     <string name="companion_on">屏幕已亮起</string>
     <string name="companion_off">屏幕已关闭</string>

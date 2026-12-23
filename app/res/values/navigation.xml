@@ -32,6 +32,9 @@
     <string name="companion_crown">Press Digital Crown</string>
     <string name="companion_home">Go to Home Screen</string>
     <string name="companion_refresh">Refresh</string>
+    <string name="companion_sending">Waiting for the other device…</string>
+    <string name="companion_received">Remote panel received the button press. %1$s.</string>
+    <string name="companion_unconfirmed">Button press unconfirmed. Check the other device before trying again.</string>
     <string name="companion_connecting">Checking display…</string>
     <string name="companion_on">Display is on</string>
     <string name="companion_off">Display is off</string>

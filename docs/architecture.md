@@ -145,7 +145,15 @@ watch. In the expanded view, controls and optional performance stats occupy sepa
 rows above the watch.
 
 The remote reads the peer's live display power and sends Home or Digital Crown through
-its private panel link. Both guests can also use the host's loopback network, which other
+its private panel link. Each command opens one UID-checked Unix socket. The client
+reads the initial power record, sends key down and up, then requests a clock sample
+(IDTS). The same input loop reads all three requests in order. Only the sample reply
+on that connection confirms panel receipt. Power changes are observed separately,
+including wake after the reply. Receipt cannot establish that a guest app acted on
+the key. If the reply is lost, the remote asks the user to check the other device
+and requires a fresh status check before retrying. Automatically replaying a Crown press could undo it.
+
+Both guests can also use the host's loopback network, which other
 Android applications share. This does not implement Apple pairing, WatchConnectivity,
 account sync or health data transfer.
 
