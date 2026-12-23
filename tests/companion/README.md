@@ -183,54 +183,31 @@ firmware's wcd Mach services on demand. A subsequent boot without the
 watch installation drops the optional job again. The watch keeps its
 existing native job independently.
 
-For a smoke test, use your own iOS and watchOS apps with WatchConnectivity.
-Retain this delegate and invoke `start()` when the app is in the foreground. No
-health data, message payload or extra permissions are needed.
+### Matched app test
 
-```swift
-import WatchConnectivity
+Use [SessionPair.swift](SessionPair.swift) as the sole SwiftUI app entry point
+in both targets of an iOS app with a watchOS companion. Build in Swift 5
+language mode. Embed the watch app in the phone app's Watch directory and
+set the watch target's WKCompanionAppBundleIdentifier to the iOS bundle ID.
+Use separate bundle IDs for the two executables. No health or notification
+permissions are needed.
 
-final class SessionCheck: NSObject, WCSessionDelegate {
-    func start() {
-        guard WCSession.isSupported(), WCSession.default.delegate == nil else { return }
-        WCSession.default.delegate = self
-        WCSession.default.activate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-            print("state after 15s", WCSession.default.activationState.rawValue)
-        }
-    }
+1. Install each target in its own disposable guest. On Pixel we used the
+   iPhone IPA inbox and manually registered the watch target in a test
+   watch image. Installing the phone app alone did not install the watch app.
+2. Open both apps. Keep the watch awake. Record the activation callback,
+   any error, the 15-second sample and the peer flags on each side. Repeat
+   with the watch in PiP and a fresh launch of the iPhone app.
+3. Tap Ping on each side. Offline means the app skipped sending because
+   the session was inactive or unreachable. For a successful round trip,
+   require Got ping on the receiver and Got pong on the sender. Check each
+   direction separately.
 
-    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
-                 error: Error?) {
-        print("activation", state.rawValue, error as Any)
-        if state == .activated {
-            print("reachable", session.isReachable)
-            #if os(iOS)
-            print("paired", session.isPaired)
-            #endif
-        }
-    }
-
-    #if os(iOS)
-    func sessionDidBecomeInactive(_ session: WCSession) {}
-    func sessionDidDeactivate(_ session: WCSession) {}
-    #endif
-}
-```
-
-On iPhone, check for an activation callback with state 2 and no error. Repeat with
-the watch running in PiP. On an unpaired installation, both flags should
-remain false in both tests. This verifies the native service lifecycle
-only. No watch is enrolled by activation. The clock adapters continue to
-use local sockets.
-
-On watchOS, keep the app in front and record the callback and the
-15-second sample separately. State 0 means activation has not completed.
-On Pixel 10 Pro, a foreground check in NanoStopwatch stayed at 0 while
-MobileTimer on the phone reached 2. Both wcd processes were running.
-In a separate trace, watch wcd accepted the NanoStopwatch connection,
-then failed to resolve application information for its communication ID.
-The paired device list was empty. These system apps are not a matching
-pair of WatchConnectivity clients. Repeat with an iOS app and its
-corresponding watchOS target configured in a companion app project
-before drawing conclusions about message delivery.
+On Pixel 10 Pro the iPhone reached state 2 with no error. Paired, Installed
+and Reachable were all false. The watch stayed at state 0 at 15 seconds.
+Both apps showed Offline. The watch's wcd accepted the test app connection
+but failed to retrieve its application information and reported an empty
+paired device list. The same lookup failed for NanoStopwatch. Manual
+registration differs from deployment through a paired phone, so this
+test does not isolate the cause of the missing application information.
+The native clock relay uses separate local sockets.
