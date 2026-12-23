@@ -37,3 +37,41 @@ func TestWatchTimerEvent(t *testing.T) {
 		t.Fatal("accepted partial data")
 	}
 }
+
+func TestWatchAlarmEvent(t *testing.T) {
+	trigger := time.Unix(1800000000, 0).UTC()
+	earlier := trigger.Add(-time.Minute)
+	for _, tc := range []struct {
+		name                          string
+		fired, dismissed, timer, want time.Time
+	}{
+		{"disabled while ringing", trigger, time.Time{}, time.Time{}, trigger},
+		{"repeated alarm", trigger, earlier, time.Time{}, trigger},
+		{"dismissed", trigger, trigger, time.Time{}, time.Time{}},
+		{"stale entry", earlier, time.Time{}, time.Time{}, time.Time{}},
+		{"newer alarm", trigger, earlier, earlier, trigger},
+		{"newer timer", trigger, earlier, trigger.Add(time.Minute), trigger.Add(time.Minute)},
+		{"dismissed alarm and active timer", trigger, trigger, earlier, earlier},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			alarm := map[string]any{"MTAlarmEnabled": false, "MTAlarmFireDate": tc.fired}
+			if !tc.dismissed.IsZero() {
+				alarm["MTAlarmDismissDate"] = tc.dismissed
+			}
+			domain := map[string]any{"MTAlarmLastTriggerDate": trigger,
+				"MTAlarms": map[string]any{"MTAlarms": []any{map[string]any{"$MTAlarm": alarm}}}}
+			if !tc.timer.IsZero() {
+				domain["MTTimerLastTriggerDate"] = tc.timer
+				domain["MTTimers"] = map[string]any{"MTTimers": []any{map[string]any{"$MTTimer": map[string]any{"MTTimerFiredDate": tc.timer}}}}
+			}
+			data, err := plist.Marshal(domain, plist.BinaryFormat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := watchTimerEvent(data)
+			if err != nil || !got.Equal(tc.want) {
+				t.Fatalf("got %v, %v, want %v", got, err, tc.want)
+			}
+		})
+	}
+}

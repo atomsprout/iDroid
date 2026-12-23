@@ -10,10 +10,17 @@ import (
 	"github.com/blacktop/go-plist"
 )
 
-// Watch7,1 24S118 writes the trigger date when mobiletimerd fires a timer.
+// Watch7,1 24S118 writes the trigger date when mobiletimerd fires a timer or alarm.
 // Check the individual entry too: the trigger date survives dismissal.
 func watchTimerEvent(data []byte) (time.Time, error) {
 	var domain struct {
+		MTAlarmLastTriggerDate time.Time
+		MTAlarms               struct {
+			MTAlarms []map[string]struct {
+				MTAlarmFireDate    time.Time
+				MTAlarmDismissDate time.Time
+			}
+		}
 		MTTimerLastTriggerDate time.Time
 		MTTimers               struct {
 			MTTimers []map[string]struct {
@@ -25,15 +32,29 @@ func watchTimerEvent(data []byte) (time.Time, error) {
 	if _, err := plist.Unmarshal(data, &domain); err != nil {
 		return time.Time{}, err
 	}
-	trigger := domain.MTTimerLastTriggerDate
+	// One-shot alarms are already disabled while the alert is visible.
+	// Pick the newest undismissed event across the two independent lists.
+	var latest time.Time
+	trigger := domain.MTAlarmLastTriggerDate
+	for _, entry := range domain.MTAlarms.MTAlarms {
+		a := entry["$MTAlarm"]
+		if !trigger.IsZero() && a.MTAlarmFireDate.Equal(trigger) && a.MTAlarmDismissDate.Before(trigger) {
+			latest = trigger
+			break
+		}
+	}
+	trigger = domain.MTTimerLastTriggerDate
+	if !trigger.After(latest) {
+		return latest, nil
+	}
 
 	for _, entry := range domain.MTTimers.MTTimers {
 		t := entry["$MTTimer"]
-		if !trigger.IsZero() && t.MTTimerFiredDate.Sub(trigger).Abs() < time.Second && t.MTTimerDismissedDate.Before(t.MTTimerFiredDate) {
+		if t.MTTimerFiredDate.Sub(trigger).Abs() < time.Second && t.MTTimerDismissedDate.Before(t.MTTimerFiredDate) {
 			return trigger, nil
 		}
 	}
-	return time.Time{}, nil
+	return latest, nil
 }
 
 func watchTimerCmd() error {

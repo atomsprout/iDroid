@@ -87,3 +87,20 @@ sounds and alert dismissal stay local. Each native app may keep recents.
 Run the state tests with
 `javac -d build/test-pair app/src/dev/idroid/panel/CountdownPair.java app/tests/CountdownPairTest.java`
 and `java -cp build/test-pair dev.idroid.panel.CountdownPairTest`.
+
+## Local time and alarm wake
+
+1. Cold boot a phone and watch with Android set to a supported non-UTC
+   time zone. Compare Clock with the floating watch face. Both should
+   show Android local time. Restart both after a host time zone change.
+2. On the watch, open Alarms, tap + and select minutes. Drag the Digital
+   Crown to set a one-shot alarm two minutes ahead and tap the checkmark.
+   Float the watch. Let its panel go dark while Android remains awake.
+3. Verify the watch wakes with Snooze and Stop. Expand it, dismiss with
+   Stop and let the display sleep again. Reopen Alarms and delete the
+   test entry. Old alerts must not wake the watch again.
+4. Repeat with a countdown to check that the two event lists can coexist.
+   Test the parser with `cd tools/fwprep && ./with-apfs.sh test -run 'TestWatch(Alarm|Timer)' .`.
+
+This wakes the visible guest panel only. It cannot wake Android or launch
+a stopped guest. Do not rely on the guest as a wake-up alarm.

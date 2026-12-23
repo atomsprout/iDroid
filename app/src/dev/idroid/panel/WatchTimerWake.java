@@ -80,7 +80,7 @@ final class WatchTimerWake {
         last = fired;
         if (!panel.isPanelOn()) {
             link.keyPair(GENERIC_DESKTOP, SYSTEM_WAKE_UP, true, SYSTEM_WAKE_UP, false);
-            android.util.Log.i("iDroid", "Watch timer fired, requested display wake");
+            android.util.Log.i("iDroid", "Watch timer or alarm fired, requested display wake");
         }
     }
 }
