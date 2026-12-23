@@ -17,16 +17,19 @@ final class NativeStopwatch {
     private static volatile NativeStopwatch active;
     private final File phone, watch;
     private final NativeCountdown countdown;
+    private final NativeAlarms alarms;
 
-    private NativeStopwatch(Context c) {
+    private NativeStopwatch(Context c, boolean syncAlarms) {
+        alarms = syncAlarms ? new NativeAlarms(c) : null;
         countdown = new NativeCountdown(c);
         phone = new File(Device.PHONE.home(c), PATH);
         watch = new File(Device.WATCH.home(c), PATH);
     }
 
-    static synchronized void start(Context c) {
+    static synchronized void start(Context c, boolean syncAlarms) {
         if (active != null) return;
-        active = new NativeStopwatch(c);
+        active = new NativeStopwatch(c, syncAlarms);
+        if (active.alarms != null) new Thread(active.alarms, "native-alarms").start();
         new Thread(active.countdown, "native-countdown").start();
         new Thread(active::run, "native-stopwatch").start();
     }
@@ -36,6 +39,7 @@ final class NativeStopwatch {
         active = null;
         if (old != null) {
             old.countdown.stop();
+            if (old.alarms != null) old.alarms.stop();
             old.disconnect();
         }
     }

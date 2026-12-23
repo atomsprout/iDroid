@@ -353,9 +353,14 @@ final class Kernel {
                     || (device == Device.WATCH && WatchActivity.companion))
                 && "24B156".equals(Device.PHONE.build) && "24S118".equals(Device.WATCH.build)
                 && GuestFiles.stopwatch(c, device, root)) {
-            if (WatchActivity.companion) NativeStopwatch.start(c);
+            boolean alarms = WatchSettings.flag(c, NativeAlarms.ENABLED, false);
+            if (WatchActivity.companion) NativeStopwatch.start(c, alarms);
+            if (alarms) {
+                cmd.add("--guest-env");
+                cmd.add("IDROID_SYNC_ALARMS=1");
+            }
             cmd.add("--only");
-            cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch,NanoTimer");
+            cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch,NanoTimer" + (alarms ? ",NanoAlarm" : ""));
             cmd.add("--guest-env");
             cmd.add("DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-stopwatch.dylib");
         }
@@ -639,7 +644,7 @@ final class Kernel {
                 moved = false;
             } else if ((d == Device.PHONE || d == Device.WATCH) && name.equals("root")) {
                 c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
-                        .remove(WatchActivity.AUTO_FLOAT).apply();
+                        .remove(WatchActivity.AUTO_FLOAT).remove(NativeAlarms.ENABLED).apply();
             } else if (d == Device.MAC && name.equals("root")) {
                 IosFiles.rootsChanged(c);
             }

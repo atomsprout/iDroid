@@ -3,12 +3,8 @@
 // MobileTimer (24B156) and NanoTimer (24S118). State numbers from observing
 // native create, pause and cancel. Never edit the preferences file.
 #import <Foundation/Foundation.h>
-#include <errno.h>
 #include <math.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/un.h>
-#include <unistd.h>
+#import "ClockSocket.h"
 
 @interface NSObject (Countdown)
 - (NSArray *)timersSync;
@@ -117,68 +113,22 @@ static Message handle(id manager, Message q) {
   return snapshot(manager, NULL);
 }
 
-static BOOL transfer(int fd, Message *msg, BOOL sending) {
-  char *p = (char *)msg;
-  for (size_t left = sizeof(*msg); left;) {
-    ssize_t n = sending ? send(fd, p, left, 0) : read(fd, p, left);
-    if (n < 0 && errno == EINTR)
-      continue;
-    if (n <= 0)
-      return NO;
-    p += n;
-    left -= n;
-  }
-  return YES;
-}
-
-static void serve(void) {
-  int server = socket(AF_UNIX, SOCK_STREAM, 0);
-  if (server < 0)
-    return;
-  struct sockaddr_un addr = {.sun_family = AF_UNIX, .sun_path = PATH};
-  unlink(PATH);
-  if (bind(server, (void *)&addr, sizeof(addr)) || chmod(PATH, 0600) ||
-      listen(server, 1)) {
-    close(server);
-    return;
-  }
-  for (;;) {
-    int fd = accept(server, NULL, NULL);
-    if (fd < 0) {
-      if (errno == EINTR)
-        continue;
-      break;
-    }
-    @autoreleasepool {
-      int one = 1;
-      struct timeval tv = {.tv_sec = 8};
-      @try {
-        if (!setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) &&
-            !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) &&
-            !setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {
-          id manager = [NSClassFromString(@"MTTimerManager") new];
-          Message q;
-          while (manager && transfer(fd, &q, NO) && q.magic == MAGIC) {
-            @autoreleasepool {
-              Message r = handle(manager, q);
-              if (!transfer(fd, &r, YES))
-                break;
-            }
-          }
-        }
-      } @catch (NSException *exception) {
-        // A changed framework interface ends this session.
-      }
-    }
-    close(fd);
-  }
-  close(server);
-}
-
 __attribute__((constructor)) static void begin(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     NSString *bundle = IDROID_WATCH ? @"com.apple.private.NanoTimer" : @"com.apple.mobiletimer";
     if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:bundle])
-      dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ serve(); });
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        serve(PATH, ^(int fd) {
+          id manager = [NSClassFromString(@"MTTimerManager") new];
+          Message q;
+          while (manager && transfer(fd, &q, sizeof(q), NO) && q.magic == MAGIC) {
+            @autoreleasepool {
+              Message r = handle(manager, q);
+              if (!transfer(fd, &r, sizeof(r), YES))
+                break;
+            }
+          }
+        });
+      });
   });
 }

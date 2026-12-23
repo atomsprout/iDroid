@@ -104,3 +104,28 @@ and `java -cp build/test-pair dev.idroid.panel.CountdownPairTest`.
 
 This wakes the visible guest panel only. It cannot wake Android or launch
 a stopped guest. Do not rely on the guest as a wake-up alarm.
+
+## Optional one-shot alarm sync
+
+Use a disposable pair. Long-press iDroid → Settings → Navigation and input
+→ Sync new Apple Watch alarms (off by default). Restart both guests. Open
+Clock → Alarms and watch Alarms. Wait for both lists to load, then:
+
+1. Add a one-time alarm on the watch and tap Float. Change the hour on
+   iPhone, slide its switch off and enable it again on the watch. Check
+   each change in both lists before proceeding. Delete it on iPhone.
+2. Add another on iPhone. Expand the watch, select the alarm, scroll down
+   and delete. Check that only the matching phone alarm disappeared.
+3. Let a third one fire. Stop and clean up on each device separately.
+   Firing ends the association to avoid interrupting either alert.
+
+The relay compares up to 32 rows per list in memory. It pairs new alarms
+by native IDs after readback, never by matching time. It only copies the
+time and enabled state. Changes to labels and sounds remain local. Sleep
+and recurring alarms are excluded. A conflict, missed update, app exit or
+disconnect can leave independent alarms that may still ring. Check both
+lists before relying on an edit or deletion. Turning this off takes effect
+on restart and leaves existing copies in place.
+
+Run `javac -d build/test-pair app/src/dev/idroid/panel/AlarmPair.java app/tests/AlarmPairTest.java`
+and `java -cp build/test-pair dev.idroid.panel.AlarmPairTest`.

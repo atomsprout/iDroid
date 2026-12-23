@@ -42,4 +42,6 @@
     <string name="companion_restart">重新啟動 iPhone 並關閉 Apple Watch？請先儲存兩部裝置上的工作。</string>
     <string name="companion_pip">小窗</string>
     <string name="companion_pip_failed">無法使用子母畫面，請檢查 Android 的 iDroid 子母畫面權限。</string>
+    <string name="companion_alarms">同步 Apple Watch 新鬧鐘</string>
+    <string name="companion_alarms_detail">重新啟動兩個系統後，開啟兩邊的鬧鐘列表。連線期間同步新增的單次鬧鐘及其時間、開關和刪除操作。中斷連線後，兩邊的鬧鐘仍可能響鈴。</string>
 </resources>
