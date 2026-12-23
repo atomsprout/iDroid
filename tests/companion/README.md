@@ -43,7 +43,7 @@ can miss rapid intermediate transitions, including a reset followed by
 new laps that differ from the other device’s saved history.
 
 The private sockets do not authenticate guests sharing the same Android UID.
-There is no Apple pairing, WatchConnectivity or account sync. No claim is
+The clock relay does not use Apple pairing, WatchConnectivity or account sync. No claim is
 made about restoring identical stopwatch histories after an app restart,
 synchronizing more than 128 laps or running longer than a day.
 
@@ -174,3 +174,44 @@ test job, executable and output after the run.
 Only raw acceleration is covered. Reported Core Motion availability alone
 does not establish that any samples were delivered. Run the model checks
 with `cd tools/fwprep && ./with-apfs.sh test -run TestMotionServicesByDevice .`.
+
+## WatchConnectivity activation on iPhone
+
+Install both systems and cold boot iPhone. The Android launcher now adds
+`-watch-companion` to `fwprep job` for this phone. That restores the
+firmware's wcd Mach services on demand. A subsequent boot without the
+watch installation drops the optional job again. The watch keeps its
+existing native job independently.
+
+For a smoke test, use an iOS app with WatchConnectivity. Retain this
+delegate and invoke `start()` when the app is in the foreground. No
+health data, message payload or extra permissions are needed.
+
+```swift
+import WatchConnectivity
+
+final class SessionCheck: NSObject, WCSessionDelegate {
+    func start() {
+        guard WCSession.isSupported() else { return }
+        WCSession.default.delegate = self
+        WCSession.default.activate()
+    }
+
+    func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
+                 error: Error?) {
+        print("activation", state.rawValue, error as Any)
+        if state == .activated {
+            print("paired", session.isPaired, "reachable", session.isReachable)
+        }
+    }
+
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidDeactivate(_ session: WCSession) {}
+}
+```
+
+Check for an activation callback with state 2 and no error. Repeat with
+the watch running in PiP. On an unpaired installation, both flags should
+remain false in both tests. This verifies the native service lifecycle
+only. No watch is enrolled by activation. The clock adapters continue to
+use local sockets.

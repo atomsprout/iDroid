@@ -481,6 +481,8 @@ final class GuestFiles {
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
             if (packages) command.add("-packages");
             if (CarPlay.enabled(c)) command.add("-carplay");
+            if (Device.current(c) == Device.PHONE && Device.WATCH.installed(c))
+                command.add("-watch-companion");
             if (islandFill != null) {
                 command.add("-island-fill");
                 command.add(islandFill);

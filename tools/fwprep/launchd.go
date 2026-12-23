@@ -963,7 +963,7 @@ func ownJobs(root string, lds map[string]any) bool {
 
 // Match kernel/identity.cpp: a phone root normally has no identity file.
 // iPadOS also reports iPhone OS, so ProductName alone is insufficient.
-func carPlayPhone(root string) bool {
+func phoneRoot(root string) bool {
 	switch productName(root) {
 	case "", "iPhone OS", "iOS":
 	default:
@@ -984,6 +984,7 @@ func carPlayPhone(root string) bool {
 func jobCmd(args []string) (result error) {
 	fl := flag.NewFlagSet("job", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
+	companion := fl.Bool("watch-companion", false, "restore WatchConnectivity on demand on iPhone")
 	carPlay := fl.Bool("carplay", false, "restore the iPhone's CarPlay services on demand")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
@@ -1087,10 +1088,13 @@ func jobCmd(args []string) (result error) {
 			packagesErr = errors.Join(packagesErr, fmt.Errorf("the packages' IOKit services are still listed: %w", err))
 		}
 	}
-	// Use a single set for both the launchd cache and disabled.plist. This
-	// boot option is independent of packages and never edits the saved .orig.
-	display := *carPlay && carPlayPhone(*root)
-	if display {
+	// CarPlay and WatchConnectivity share the package restoration path so
+	// the job cache and disabled.plist agree without editing the saved .orig.
+	phone := (*carPlay || *companion) && phoneRoot(*root)
+	if phone && *companion {
+		restored["com.apple.wcd"] = true
+	}
+	if phone && *carPlay {
 		restored["com.apple.carkitd"] = true
 		restored["com.apple.caraccessoryd"] = true
 	}
@@ -1136,10 +1140,10 @@ func jobCmd(args []string) (result error) {
 		return err
 	}
 	// Once the cache is whole and made of the firmware's again, where it had to be: the jobs
-	// requested by CarPlay or packages' IOKit services.
+	// requested by CarPlay, the watch companion or packages' IOKit services.
 	if len(restored) > 0 {
 		if err := syncRestoredJobs(*root, restored); err != nil {
-			if display {
+			if phone {
 				return fmt.Errorf("restore optional firmware jobs: %w", err)
 			}
 			fmt.Fprintf(os.Stderr, "fwprep: cannot bring back the jobs of the packages' IOKit services: %v\n", err)
