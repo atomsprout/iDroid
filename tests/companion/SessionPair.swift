@@ -1,15 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 import WatchConnectivity
+#if HEALTH_STATUS
+  import HealthKit
+#endif
 
 final class Peer: NSObject, WCSessionDelegate, ObservableObject {
   @Published var lines = [String]()
+  #if HEALTH_STATUS
+    // Check the prompt requirement only. No authorization request or sample query.
+    private lazy var health = HKHealthStore()
+    private func checkHealth() {
+      guard HKHealthStore.isHealthDataAvailable() else {
+        show("Health unavailable")
+        return
+      }
+      let types: [(String, HKObjectType)] = [
+        ("Steps", HKQuantityType(.stepCount)),
+        ("Pulse", HKQuantityType(.heartRate)),
+        ("Workouts", HKObjectType.workoutType()),
+      ]
+      for (name, type) in types {
+        health.getRequestStatusForAuthorization(toShare: [], read: [type]) { status, error in
+          if let error = error as NSError? {
+            self.show("\(name) \(error.domain) \(error.code)")
+            return
+          }
+          switch status {
+          case .shouldRequest: self.show("\(name) needs prompt")
+          case .unnecessary: self.show("\(name) no prompt")
+          default: self.show("\(name) unknown")
+          }
+        }
+      }
+    }
+  #endif
   func show(_ text: String) {
     DispatchQueue.main.async {
       self.lines.append(text)
     }
   }
+  private var started = false
   func start() {
+    guard !started else { return }
+    started = true
+    #if HEALTH_STATUS
+      checkHealth()
+    #endif
     guard WCSession.isSupported() else {
       show("Unsupported")
       return

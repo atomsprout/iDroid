@@ -211,3 +211,20 @@ paired device list. The same lookup failed for NanoStopwatch. Manual
 registration differs from deployment through a paired phone, so this
 test does not isolate the cause of the missing application information.
 The native clock relay uses separate local sockets.
+
+### Optional HealthKit prompt check
+
+For a second pass, add the HealthKit capability, a Health Share Usage
+Description and the Swift compilation condition `HEALTH_STATUS` to both
+targets. Leave the condition off for the connectivity-only test.
+Use normal app and data containers on each device. The watch has no IPA
+installer. In the isolated lab image we used the same container creation
+and LaunchServices registration steps as the iPhone installer, then
+verified the watch app was listed and could be removed from the app list.
+
+The check asks HealthKit separately whether requesting read access to
+step count, heart rate or workouts would need a prompt. It never calls
+requestAuthorization, queries samples or saves records. "No prompt"
+cannot establish read access. On Pixel both targets returned "needs
+prompt" for all three types. The watch session still showed state 0 at
+15 seconds with this installation method.
