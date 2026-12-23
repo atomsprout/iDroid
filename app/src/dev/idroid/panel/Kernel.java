@@ -345,6 +345,15 @@ final class Kernel {
                 repair = false;
             }
         }
+        // Only the experimental APK includes the stopwatch adapter. Leave safe
+        // mode and all explicit developer launch arguments alone.
+        if (!safe && program.isEmpty() && extra.isEmpty() && GuestFiles.stopwatch(c, device, root)) {
+            if (WatchActivity.companion) NativeStopwatch.start(c);
+            cmd.add("--only");
+            cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch");
+            cmd.add("--guest-env");
+            cmd.add("DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-stopwatch.dylib");
+        }
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
@@ -1197,6 +1206,7 @@ final class Kernel {
      * ended in HOST_EXIT_MS is killed. Not on the main thread: boot's callers run it on their own.
      */
     private static void stopForBoot(Context c) {
+        NativeStopwatch.stop();
         if (WatchActivity.companion) {
             killAll();
             return;

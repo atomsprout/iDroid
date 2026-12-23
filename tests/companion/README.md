@@ -1,47 +1,42 @@
-# Shared stopwatch experiment
+# Native stopwatch experiment
 
-Build with `IDROID_COMPANION_CLOCK=1 scripts/build-apk.sh` on a Mac with both
-iPhoneOS and WatchOS SDKs. Use disposable guest installations for testing.
-Start iPhone, open the watch from quick actions, then choose **Remote → Shared
-stopwatch**. On iPhone use the adjacent remote in quick actions. The button
-requires both socket paths. Closing the dialog disconnects the relay. A running
-stopwatch keeps advancing independently in each guest.
+Build with `IDROID_NATIVE_STOPWATCH=1 scripts/build-apk.sh` on a Mac with
+iPhoneOS and WatchOS SDKs. Use disposable test installations. This modifies
+the actual stopwatches. The normal APK omits the adapters. Safe mode, a custom
+guest command or extra kernel options skip loading the adapter.
 
-The two rows are samples from separate user processes running as mobile.
-Android provides buttons, transport and formatting. No native Clock app data
-is read or changed. No Apple pairing, WatchConnectivity or background relay
-is involved. A regular APK omits both executables and removes the launch jobs
-on the next boot. The guest processes share the Android UID. Local socket peer
-checks isolate other Android apps but do not authenticate guest apps. Keep
-the experiment limited to nonsensitive stopwatch state.
+1. Open Clock → Stopwatch on iPhone and Stopwatch on the companion watch.
+2. Start with both at zero. Existing unequal states stay separate until the
+   two readings match. There is no Android setup page.
+3. Start on the watch and tap Float. Stop on the phone. Read the two values
+   after settling, then reset and start again from the phone. Expand the
+   watch, stop there and check both readings. Test the Crown after sleep.
+4. A recorded lap stops replication. Check that an existing lap stays intact
+   when the other device changes. Clear both to start a fresh session.
 
-## Protocol
+## Implementation and limits
 
-Each local stream carries fixed 88-byte little-endian records defined in
-clock.c. A single controller reads the watch epoch and binds the phone to it.
-The phone owns the revision. A watch action needs a proposal from the watch
-before the phone can commit it. The phone accepts only a current revision
-and legal transition. A retry of the last committed request returns its state.
-Older revisions conflict. Android sends the resulting snapshot to the watch
-and requires a matching response before enabling controls. On a lost reply
-reopen to read both states first. The UI never retries a command.
+The experiment targets iOS 27.2.1 (24B156) and watchOS 27.2 (24S118).
+The guest model interfaces are firmware specific. iDroid's per-program
+guest environment loads an adapter into each clock. Each one accesses only
+its own native model on the main queue. A link lives in the Android watch
+process while the companion is running. Each socket has its own reader, so a
+sleeping watch cannot block sampling on the phone.
 
-Monotonic time starts at different points in these guests. The relay uses
-the host midpoint of each exchange to translate elapsed time to the watch
-epoch. It checks skew against 100 ms after compensating for sampling order.
-The independent readings can straddle a tenth of a second. A watch restart
-rebuilds its state from the phone on reconnection. A phone process restart
-starts a fresh session at zero. No state is written to disk.
+The two models number running and paused in opposite order. The adapters
+exchange a normalized state and either a reference date in seconds adjusted
+for prior intervals or a paused duration. Each screen refreshes independently.
+A sender supplies the receiver's process epoch, prior state and value, plus
+a short deadline. The receiver verifies them before changing its model and
+returns a fresh sample. Conflicts end the session. Reconnect starts with
+matching snapshots and never replays requests. Sampling can miss rapid
+intermediate transitions. The latest snapshot wins while one side sleeps.
 
-## Checks
+The private sockets do not authenticate guests sharing the same Android UID.
+There is no Apple pairing, WatchConnectivity or account sync. No claim is
+made about restoring identical stopwatch histories after an app restart,
+synchronizing laps or running longer than a day.
 
-- Run `cc -Wall -Wextra -Werror tests/companion/test.c -o build/test-clock && build/test-clock`.
-- Start on watch, dismiss, pause on phone, resume there, pause on watch and
-  reset. Check both readings and the revision after every action.
-- With both rows at zero, dismiss the dialog and run
-  `python3 tests/companion/probe.py PACKAGE` using the disposable debug APK's
-  package name. This deliberately leaves the watch two revisions behind.
-  Reopen and check both values against the printed result before resetting.
-- Test watchOS Timers separately. Start one minute, pause and resume, wait for
-  expiry, wake with the Crown if needed, dismiss and test three minutes.
-  Verify Repeat. Check for ClockFace exceptions and display restarts.
+Run the host checks from the repository root with
+`javac -d build/test-pair app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java`
+and `java -cp build/test-pair dev.idroid.panel.StopwatchPairTest`.

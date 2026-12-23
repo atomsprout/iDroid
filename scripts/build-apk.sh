@@ -233,10 +233,9 @@ for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid
   fi
 done
 (cd "$O" && zip -q -r base.apk assets/daemons)
-# Optional test pair. A normal release has no extra guest processes.
-if [ "${IDROID_COMPANION_CLOCK:-0}" = 1 ]; then
-  tests/companion/build.sh "$O/assets"
-  (cd "$O" && zip -q -r base.apk assets/clock-phone assets/clock-watch)
+if [ "${IDROID_NATIVE_STOPWATCH:-0}" = 1 ]; then
+  tests/companion/build-native.sh "$O/assets"
+  (cd "$O" && zip -q -r base.apk assets/native-clock-phone assets/native-clock-watch)
 fi
 mkdir -p "$O/assets/daemons-mac"
 if [ -f build/guest-dns/idroid-dns-mac ]; then

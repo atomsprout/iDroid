@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.idroid.panel;
+
+import android.content.Context;
+import dev.idroid.panel.StopwatchPair.Sample;
+
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/** Relay only the two native stopwatch models. Lives with the companion boot in :watch. */
+final class NativeStopwatch {
+    private static final String PATH = "root/private/var/tmp/idroid-native-clock.sock";
+    private static final long MAGIC = 0x314e5453, READ = 3;
+    private static volatile NativeStopwatch active;
+    private final File phone, watch;
+
+    private NativeStopwatch(Context c) {
+        phone = new File(Device.PHONE.home(c), PATH);
+        watch = new File(Device.WATCH.home(c), PATH);
+    }
+
+    static synchronized void start(Context c) {
+        if (active != null) return;
+        active = new NativeStopwatch(c);
+        new Thread(active::run, "native-stopwatch").start();
+    }
+
+    static synchronized void stop() {
+        NativeStopwatch old = active;
+        active = null;
+        if (old != null) old.disconnect();
+    }
+
+    private volatile HostSocket phoneLink, watchLink;
+
+    private void disconnect() {
+        close(phoneLink);
+        close(watchLink);
+    }
+
+    private static void close(HostSocket socket) {
+        if (socket != null) try { socket.close(); } catch (IOException ignored) { }
+    }
+
+    private static Sample exchange(HostSocket socket, Sample before, Sample desired) throws IOException {
+        ByteBuffer b = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN);
+        b.putLong(MAGIC);
+        if (desired == null) {
+            b.putLong(0).putLong(0).putLong(READ);
+        } else {
+            b.putLong(before.epoch).putLong(before.state).putLong(desired.state)
+                    .putDouble(desired.value).putDouble(before.value)
+                    .putDouble(System.currentTimeMillis() / 1000.0 - 978307200 + 0.75);
+        }
+        socket.getOutputStream().write(b.array());
+        new DataInputStream(socket.getInputStream()).readFully(b.array());
+        b.rewind();
+        if (b.getLong() != MAGIC) throw new IOException("Wrong stopwatch protocol");
+        long epoch = b.getLong();
+        b.getLong();
+        Sample sample = new Sample(epoch, b.getLong(), b.getDouble());
+        if (epoch == 0 || sample.state < 0 || sample.state >= READ || !Double.isFinite(sample.value)
+                || sample.value < 0 || (sample.state == 0 && sample.value != 0)
+                || (before != null && epoch != before.epoch)
+                || (desired != null && !sample.same(desired)))
+            throw new IOException("Unconfirmed stopwatch change");
+        return sample;
+    }
+
+    private void follow(StopwatchPair pair, HostSocket socket, int side) {
+        try {
+            while (active == this) {
+                Sample current = exchange(socket, null, null);
+                Sample next = pair.observe(side, current);
+                if (next != null && active == this) {
+                    Sample reply = exchange(socket, current, next);
+                    pair.confirm(side, next, reply);
+                    android.util.Log.i("iDroid", "Native stopwatch confirmed by "
+                            + (side == 0 ? "phone" : "watch") + " state=" + reply.state);
+                }
+                Thread.sleep(100);
+            }
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.d("iDroid", "Native stopwatch disconnected", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            disconnect();
+        }
+    }
+
+    private void link() throws IOException, InterruptedException {
+        try (HostSocket p = HostSocket.connect(phone); HostSocket w = HostSocket.connect(watch)) {
+            phoneLink = p;
+            watchLink = w;
+            StopwatchPair pair = new StopwatchPair();
+            Thread worker = new Thread(() -> follow(pair, p, 0), "phone-stopwatch");
+            worker.start();
+            follow(pair, w, 1);
+            worker.join();
+        } finally {
+            phoneLink = watchLink = null;
+        }
+    }
+
+    private void run() {
+        try {
+            while (active == this) {
+                if (phone.exists() && watch.exists()) {
+                    try {
+                        link();
+                    } catch (IOException | RuntimeException ignored) {
+                        // Processes may disappear or leave a socket path behind.
+                        // A new session always requires matching live snapshots.
+                    }
+                }
+                Thread.sleep(350);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

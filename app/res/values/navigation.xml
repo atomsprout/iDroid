@@ -43,10 +43,4 @@
     <string name="companion_restart">Restart iPhone and turn off Apple Watch? Save your work on both devices first.</string>
     <string name="companion_pip">Float</string>
     <string name="companion_pip_failed">Picture-in-picture is unavailable. Check the Android permission for iDroid.</string>
-    <string name="clock_shared">Shared stopwatch</string>
-    <string name="clock_start">Start</string>
-    <string name="clock_pause">Pause</string>
-    <string name="clock_reset">Reset</string>
-    <string name="clock_sync">In sync · %1$s controls · v%2$d</string>
-    <string name="clock_lost">Not synced. Reopen to check both devices.</string>
 </resources>

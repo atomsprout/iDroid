@@ -40,10 +40,4 @@
     <string name="companion_restart">重新啟動 iPhone 並關閉 Apple Watch？請先儲存兩部裝置上的工作。</string>
     <string name="companion_pip">小窗</string>
     <string name="companion_pip_failed">無法使用子母畫面，請檢查 Android 的 iDroid 子母畫面權限。</string>
-    <string name="clock_shared">共享碼錶</string>
-    <string name="clock_start">開始</string>
-    <string name="clock_pause">暫停</string>
-    <string name="clock_reset">重設</string>
-    <string name="clock_sync">已同步 · %1$s 控制 · v%2$d</string>
-    <string name="clock_lost">未同步。請重新開啟以檢查兩端狀態。</string>
 </resources>

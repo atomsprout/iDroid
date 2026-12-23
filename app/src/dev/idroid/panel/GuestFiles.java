@@ -478,11 +478,6 @@ final class GuestFiles {
             }
             java.util.List<String> command = new java.util.ArrayList<>(
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
-            Device device = Device.current(c);
-            if ((device == Device.PHONE || device == Device.WATCH)
-                    && copyCached(c, device == Device.PHONE ? "assets/clock-phone/" : "assets/clock-watch/",
-                            new File(root, "usr/libexec")) > 0)
-                command.add("-companion-clock");
             if (packages) command.add("-packages");
             if (CarPlay.enabled(c)) command.add("-carplay");
             if (islandFill != null) {
@@ -549,6 +544,16 @@ final class GuestFiles {
     }
 
     /** Same as {@link #copy(Context, String, File)} with a persistent fingerprint stamp for stable destinations. */
+    static boolean stopwatch(Context c, Device device, File root) {
+        if (device != Device.PHONE && device != Device.WATCH) return false;
+        String prefix = device == Device.PHONE ? "native-clock-phone/" : "native-clock-watch/";
+        try (java.io.InputStream ignored = c.getAssets().open(prefix + "idroid-stopwatch.dylib")) {
+            return copyCached(c, "assets/" + prefix, new File(root, "usr/libexec")) > 0;
+        } catch (IOException missing) {
+            return false;
+        }
+    }
+
     private static int copyCached(Context c, String prefix, File to) {
         return copy(c, prefix, to, true);
     }

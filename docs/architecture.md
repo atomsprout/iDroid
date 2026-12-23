@@ -153,11 +153,10 @@ including wake after the reply. Receipt cannot establish that a guest app acted 
 the key. If the reply is lost, the remote asks the user to check the other device
 and requires a fresh status check before retrying. Automatically replaying a Crown press could undo it.
 
-An opt-in [shared stopwatch experiment](../tests/companion/README.md) runs a
-separate mobile process in each guest. Android relays requests over two private
-Unix sockets. The phone serializes transitions. The watch proposes changes and
-acknowledges replicated state. Each row samples its own guest clock. The native
-stopwatches remain independent.
+The opt-in [native stopwatch experiment](../tests/companion/README.md) loads
+an adapter in MobileTimer and NanoStopwatch. When both native stopwatches
+match, the companion relays model changes between them on UID-checked local
+sockets. Each app draws its own display. No clock controls are added to Android.
 
 Separately, standalone watch setup can leave MobileTimer waiting for a phone
 restore that never starts. On Watch7,1 (24S118) this blocked Timers even after

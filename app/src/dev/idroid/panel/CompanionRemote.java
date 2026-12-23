@@ -24,9 +24,7 @@ final class CompanionRemote {
                 .setPositiveButton(watch ? R.string.companion_crown : R.string.companion_home, null)
                 .setNeutralButton(R.string.companion_refresh, null)
                 .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        CompanionClockDialog.attach(activity, dialog);
-        dialog.show();
+                .show();
         File path = new File(peer.home(activity), "panel.sock");
         // The same consumer key goes Home on iPhone and presses the Digital Crown on watchOS.
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> query(dialog, path, PanelLink.USAGE_HOME));
