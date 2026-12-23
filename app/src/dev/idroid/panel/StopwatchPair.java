@@ -8,15 +8,20 @@ final class StopwatchPair {
     static final class Sample {
         final long epoch, state;
         final double value;
+        final double[] laps;
 
-        Sample(long epoch, long state, double value) {
+        Sample(long epoch, long state, double value, double... laps) {
             this.epoch = epoch;
             this.state = state;
             this.value = value;
+            this.laps = laps;
         }
 
         boolean same(Sample s) {
-            return state == s.state && Math.abs(value - s.value) < 0.001;
+            if (state != s.state || Math.abs(value - s.value) > 0.001 || laps.length != s.laps.length) return false;
+            for (int i = 0; i < laps.length; i++)
+                if (Math.abs(laps[i] - s.laps[i]) > 0.001) return false;
+            return true;
         }
     }
 

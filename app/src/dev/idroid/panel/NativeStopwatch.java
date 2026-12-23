@@ -13,7 +13,7 @@ import java.nio.ByteOrder;
 /** Relay only the two native stopwatch models. Lives with the companion boot in :watch. */
 final class NativeStopwatch {
     private static final String PATH = "root/private/var/tmp/idroid-native-clock.sock";
-    private static final long MAGIC = 0x314e5453, READ = 3;
+    private static final long MAGIC = 0x324e5453, READ = 3;
     private static volatile NativeStopwatch active;
     private final File phone, watch;
 
@@ -46,14 +46,16 @@ final class NativeStopwatch {
     }
 
     private static Sample exchange(HostSocket socket, Sample before, Sample desired) throws IOException {
-        ByteBuffer b = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer b = ByteBuffer.allocate(72 + 128 * 8).order(ByteOrder.LITTLE_ENDIAN);
         b.putLong(MAGIC);
         if (desired == null) {
             b.putLong(0).putLong(0).putLong(READ);
         } else {
             b.putLong(before.epoch).putLong(before.state).putLong(desired.state)
                     .putDouble(desired.value).putDouble(before.value)
-                    .putDouble(System.currentTimeMillis() / 1000.0 - 978307200 + 0.75);
+                    .putDouble(System.currentTimeMillis() / 1000.0 - 978307200 + 0.75)
+                    .putLong(before.laps.length).putLong(desired.laps.length);
+            for (double lap : desired.laps) b.putDouble(lap);
         }
         socket.getOutputStream().write(b.array());
         new DataInputStream(socket.getInputStream()).readFully(b.array());
@@ -61,7 +63,17 @@ final class NativeStopwatch {
         if (b.getLong() != MAGIC) throw new IOException("Wrong stopwatch protocol");
         long epoch = b.getLong();
         b.getLong();
-        Sample sample = new Sample(epoch, b.getLong(), b.getDouble());
+        long state = b.getLong();
+        double value = b.getDouble();
+        b.position(64);
+        long count = b.getLong();
+        if (count < 0 || count > 128) throw new IOException("Invalid lap count");
+        double[] laps = new double[(int) count];
+        for (int i = 0; i < count; i++) {
+            laps[i] = b.getDouble();
+            if (!Double.isFinite(laps[i]) || laps[i] < 0) throw new IOException("Invalid lap");
+        }
+        Sample sample = new Sample(epoch, state, value, laps);
         if (epoch == 0 || sample.state < 0 || sample.state >= READ || !Double.isFinite(sample.value)
                 || sample.value < 0 || (sample.state == 0 && sample.value != 0)
                 || (before != null && epoch != before.epoch)

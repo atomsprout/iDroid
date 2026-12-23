@@ -35,6 +35,20 @@ public class StopwatchPairTest {
             pair.observe(0, new Sample(3, 0, 0));
             throw new AssertionError("accepted stale epoch");
         } catch (IOException expected) { }
+        StopwatchPair laps = new StopwatchPair();
+        Sample firstLap = new Sample(1, 2, 12345, 1.25);
+        Sample secondLap = new Sample(2, 2, 12345, 1.25, 3.75);
+        check(laps.observe(0, idle) == null);
+        check(laps.observe(1, watch) == null);
+        check(laps.observe(0, firstLap) == null);
+        check(laps.observe(1, watch) == firstLap);
+        laps.confirm(1, firstLap, new Sample(2, 2, 12345, 1.25));
+        check(laps.observe(1, secondLap) == null);
+        check(laps.observe(0, firstLap) == secondLap);
+        try {
+            laps.confirm(0, secondLap, new Sample(1, 2, 12345, 1.25, 3.7));
+            throw new AssertionError("accepted incorrect split");
+        } catch (IOException expected) { }
         System.out.println("StopwatchPairTest passed");
     }
 }

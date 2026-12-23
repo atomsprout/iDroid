@@ -19,7 +19,13 @@
 - (id)getStopwatch;
 - (NSInteger)state;
 - (double)offset;
-- (id)laps;
+- (NSArray<NSNumber *> *)laps;
+- (void)setLaps:(NSArray<NSNumber *> *)laps;
+- (void)setPreviousLapsTotalInterval:(double)t;
+- (void)lapAtTime:(double)t;
+- (void)lapLapTimer;
+- (id)lapTableController;
+- (void)updateStopwatch:(id)model;
 - (double)currentTime;
 - (double)startTotalTime;
 - (double)elapsedTotalTime;
@@ -35,7 +41,7 @@
 - (void)setStartDate:(NSDate *)x;
 - (void)setOffset:(double)x;
 - (void)setCurrentInterval:(double)x;
-- (void)updateStopwatch:(id)x;
+
 - (void)renderViewModel;
 @end
 static id findTimer(id node) {
@@ -69,10 +75,13 @@ enum { Idle = 0, Paused, Running, ReadOnly = 3, Unavailable = 4, Conflict = 5 };
 typedef struct {
   uint64_t magic, epoch, expected, state;
   double value, before, deadline;
+  uint64_t previousCount, count;
+  double laps[128];
 } Packet;
+_Static_assert(sizeof(Packet) == 72 + 128 * 8, "stopwatch packet");
 static uint64_t epoch;
 static Packet operate(Packet q) {
-  Packet r = {q.magic, epoch, 0, Unavailable, 0, 0, 0};
+  Packet r = {.magic = q.magic, .epoch = epoch, .state = Unavailable};
   @try {
     id w = TARGET_OS_WATCH
                ? [NSClassFromString(@"NTSStopwatchModel") sharedStopwatchModel]
@@ -80,8 +89,16 @@ static Packet operate(Packet q) {
     id c = w ? nil : timer(), vm = [c viewModel], p = [vm getStopwatch];
     if (!w && !p)
       return r;
-    if ([[(w ?: p) laps] count])
+    NSArray *laps = [(w ?: p) laps];
+    if (laps.count > 128)
       return r;
+    double completed = 0;
+    for (NSNumber *lap in laps) {
+      if (![lap isKindOfClass:[NSNumber class]])
+        return r;
+      r.laps[r.count++] = lap.doubleValue;
+      completed += lap.doubleValue;
+    }
     NSInteger s = w ? [w state] : [p state];
     if (s < 0 || s > 2)
       return r;
@@ -90,9 +107,9 @@ static Packet operate(Packet q) {
       r.value =
           s == 1 ? [w startTotalTime] - [w elapsedTotalTime] : [w currentTime];
     else
-      r.value =
-          s == 2 ? [[p startDate] timeIntervalSinceReferenceDate] - [p offset]
-                 : [p offset];
+      r.value = s == 2 ? [[p startDate] timeIntervalSinceReferenceDate] -
+                             [p offset] - completed
+                       : [p offset] + completed;
     if (q.state == ReadOnly)
       return r;
     double now = [NSDate timeIntervalSinceReferenceDate];
@@ -100,32 +117,48 @@ static Packet operate(Packet q) {
     // Require the exact observation, a live deadline and one legal edge.
     // A delayed main queue must never apply an expired command.
     if (q.epoch != epoch || q.expected != r.state || q.before != r.value ||
-        !isfinite(q.deadline) || q.deadline < now || q.deadline > now + 1 ||
-        q.state > Running || !isfinite(elapsed) || elapsed < 0 ||
-        elapsed > 86400 || (q.state == Idle && elapsed != 0)) {
+        q.previousCount != r.count || q.count > 128 ||
+        (q.state == Idle && q.count) || !isfinite(q.deadline) ||
+        q.deadline < now || q.deadline > now + 1 || q.state > Running ||
+        !isfinite(elapsed) || elapsed < 0 || elapsed > 86400 ||
+        (q.state == Idle && elapsed != 0)) {
       r.state = Conflict;
       return r;
     }
-    // Sleep may hide several transitions. Apply the latest complete state,
-    // using the model's own actions so the UI and live activity are notified.
+    NSMutableArray *times = [NSMutableArray arrayWithCapacity:q.count];
+    double total = 0;
+    for (size_t i = 0; i < q.count; i++) {
+      if (!isfinite(q.laps[i]) || q.laps[i] < 0 ||
+          (i < r.count && fabs(r.laps[i] - q.laps[i]) > 0.001)) {
+        r.state = Conflict;
+        return r;
+      }
+      total += q.laps[i];
+      [times addObject:@(q.laps[i])];
+    }
+    if (total > elapsed + 0.001 || (q.state != Idle && q.count < r.count)) {
+      r.state = Conflict;
+      return r;
+    }
+    // Native watch lap times are absolute. The phone's interval and offset
+    // are for the current lap only. Preserve previous laps on resume.
     if (w) {
       if (q.state == Idle) {
         if (r.state == Running)
           [w stopAtTime:now];
         [w reset];
-      } else if (q.state == Running && r.state != Running &&
-                 elapsed >= [w elapsedTotalTime]) {
-        [w startAtTime:q.value + [w elapsedTotalTime]];
-      } else if (q.state == Paused && r.state == Running) {
-        [w stopAtTime:r.value + q.value];
       } else {
-        if (r.state == Running)
-          [w stopAtTime:now];
-        if (r.state != Idle)
-          [w reset];
-        [w startAtTime:now - elapsed];
+        double anchor = q.state == Running
+                            ? q.value
+                            : (r.state == Running ? r.value : now - elapsed);
+        if (r.state != Running)
+          [w startAtTime:anchor + [w elapsedTotalTime]];
+        for (size_t i = r.count; i < q.count; i++) {
+          completed += q.laps[i];
+          [w lapAtTime:anchor + completed];
+        }
         if (q.state == Paused)
-          [w stopAtTime:now];
+          [w stopAtTime:anchor + elapsed];
       }
     } else {
       if (q.state == Idle) {
@@ -137,17 +170,28 @@ static Packet operate(Packet q) {
           [c startLapTimer];
         else if (r.state == Paused && q.state == Running)
           [c resumeLapTimer];
+        for (size_t i = r.count; i < q.count; i++)
+          [c lapLapTimer];
         if (q.state == Paused && r.state != Paused)
           [c pauseLapTimer];
         id next = [[vm getStopwatch] mutableCopy];
         [next setState:(NSInteger)q.state];
-        [next setOffset:q.state == Running ? 0 : elapsed];
-        [next setCurrentInterval:elapsed];
-        [next setStartDate:
-                  q.state == Running
-                      ? [NSDate dateWithTimeIntervalSinceReferenceDate:q.value]
-                      : nil];
+        [next setLaps:times];
+        [next setPreviousLapsTotalInterval:total];
+        double current = fmax(0, elapsed - total);
+        [next setOffset:q.state == Running ? 0 : current];
+        [next setCurrentInterval:current];
+        [next setStartDate:q.state == Running
+                               ? [NSDate dateWithTimeIntervalSinceReferenceDate:
+                                             q.value + total]
+                               : nil];
         [vm updateStopwatch:next];
+        // The local action records the delivery time. Replace that provisional
+        // split in the table as well as in the underlying stopwatch model.
+        if (q.count != r.count) {
+          [[c lapTableController] setLaps:times];
+          [[c lapTableController] setCurrentInterval:current];
+        }
         [c renderViewModel];
       }
     }
@@ -196,7 +240,7 @@ static void serve(void) {
         !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) &&
         !setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {
       Packet q;
-      while (transfer(fd, &q, false) && q.magic == 0x314e5453) {
+      while (transfer(fd, &q, false) && q.magic == 0x324e5453) {
         __block Packet result;
         dispatch_sync(dispatch_get_main_queue(), ^{
           @autoreleasepool {

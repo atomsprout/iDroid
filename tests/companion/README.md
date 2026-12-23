@@ -11,8 +11,9 @@ guest command or extra kernel options skip loading the adapter.
 3. Start on the watch and tap Float. Stop on the phone. Read the two values
    after settling, then reset and start again from the phone. Expand the
    watch, stop there and check both readings. Test the Crown after sleep.
-4. A recorded lap stops replication. Check that an existing lap stays intact
-   when the other device changes. Clear both to start a fresh session.
+4. Take a lap on the watch and another on the phone. Pause and check the
+   phone's lap table against the total, allowing for hundredth truncation.
+   Resume without losing the previous laps and reset on the opposite device.
 
 ## Implementation and limits
 
@@ -25,7 +26,9 @@ sleeping watch cannot block sampling on the phone.
 
 The two models number running and paused in opposite order. The adapters
 exchange a normalized state and either a reference date in seconds adjusted
-for prior intervals or a paused duration. Each screen refreshes independently.
+for prior intervals or a paused duration. Completed splits travel in order.
+The phone stores offsets relative to the current lap. The watch records a
+lap at an absolute date. Each screen refreshes independently.
 A sender supplies the receiver's process epoch, prior state and value, plus
 a short deadline. The receiver verifies them before changing its model and
 returns a fresh sample. Conflicts end the session. Reconnect starts with
@@ -35,7 +38,7 @@ intermediate transitions. The latest snapshot wins while one side sleeps.
 The private sockets do not authenticate guests sharing the same Android UID.
 There is no Apple pairing, WatchConnectivity or account sync. No claim is
 made about restoring identical stopwatch histories after an app restart,
-synchronizing laps or running longer than a day.
+synchronizing more than 128 laps or running longer than a day.
 
 Run the host checks from the repository root with
 `javac -d build/test-pair app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java`
