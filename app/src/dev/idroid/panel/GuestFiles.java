@@ -478,6 +478,11 @@ final class GuestFiles {
             }
             java.util.List<String> command = new java.util.ArrayList<>(
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
+            Device device = Device.current(c);
+            if ((device == Device.PHONE || device == Device.WATCH)
+                    && copyCached(c, device == Device.PHONE ? "assets/clock-phone/" : "assets/clock-watch/",
+                            new File(root, "usr/libexec")) > 0)
+                command.add("-companion-clock");
             if (packages) command.add("-packages");
             if (CarPlay.enabled(c)) command.add("-carplay");
             if (islandFill != null) {

@@ -153,6 +153,18 @@ including wake after the reply. Receipt cannot establish that a guest app acted 
 the key. If the reply is lost, the remote asks the user to check the other device
 and requires a fresh status check before retrying. Automatically replaying a Crown press could undo it.
 
+An opt-in [shared stopwatch experiment](../tests/companion/README.md) runs a
+separate mobile process in each guest. Android relays requests over two private
+Unix sockets. The phone serializes transitions. The watch proposes changes and
+acknowledges replicated state. Each row samples its own guest clock. The native
+stopwatches remain independent.
+
+Separately, standalone watch setup can leave MobileTimer waiting for a phone
+restore that never starts. On Watch7,1 (24S118) this blocked Timers even after
+Carousel started. For a watch with ForceNoBuddy and SetupDone, fwprep initializes
+local restore progress to complete only when the pairedsync domain is absent.
+This can expose the first-use navigation tutorial and creates no phone pairing.
+
 Both guests can also use the host's loopback network, which other
 Android applications share. This does not implement Apple pairing, WatchConnectivity,
 account sync or health data transfer.

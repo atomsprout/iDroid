@@ -870,8 +870,14 @@ func ownJobsStamp(root string, st os.FileInfo) string {
 // missing or differ (`fwprep data`, and `fwprep job`, which the app runs before each boot).
 // pruneLaunchdCache puts them in too when it makes the cache again from the firmware's.
 func ensureOwnJobs(root string) error {
-	if isWatch(root) || isTV(root) {
-		return nil // iDroid's daemons are built for the phone's system
+	return ensureGuestJobs(root, false)
+}
+
+// The experimental stopwatch is included only in builds that opt in.
+func ensureGuestJobs(root string, clock bool) error {
+	watch := isWatch(root)
+	if isTV(root) {
+		return nil
 	}
 	xpcDir := filepath.Join(root, "System/Library/xpc")
 	cachePath := filepath.Join(xpcDir, "launchd.plist")
@@ -883,7 +889,19 @@ func ensureOwnJobs(root string) error {
 		return fmt.Errorf("read launchd.plist: %w", err)
 	}
 	ownStampPath := filepath.Join(xpcDir, ".launchd.own")
-	wantStamp := ownJobsStamp(root, st)
+	suffix := ""
+	if clock {
+		fi, err := os.Stat(filepath.Join(root, "usr/libexec/idroid-clock"))
+		if err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("missing guest stopwatch executable")
+		}
+		suffix = "clock-v1\n"
+	} else if watch {
+		if _, err := os.Stat(ownStampPath); os.IsNotExist(err) {
+			return nil
+		}
+	}
+	wantStamp := ownJobsStamp(root, st) + suffix
 	if b, err := os.ReadFile(ownStampPath); err == nil && string(b) == wantStamp && validBinaryPlist(cachePath) {
 		return nil
 	}
@@ -899,7 +917,22 @@ func ensureOwnJobs(root string) error {
 	if !ok {
 		return fmt.Errorf("launchd.plist has no LaunchDaemons")
 	}
-	if ownJobs(root, lds) {
+	changed := !watch && ownJobs(root, lds)
+	const clockJob = "/System/Library/LaunchDaemons/dev.idroid.clock.plist"
+	if clock {
+		role := "0"
+		if watch {
+			role = "1"
+		}
+		job := map[string]any{"Label": "dev.idroid.clock", "UserName": "mobile", "RunAtLoad": true,
+			"ProgramArguments": []any{"/usr/libexec/idroid-clock", role}}
+		changed = changed || !reflect.DeepEqual(lds[clockJob], job)
+		lds[clockJob] = job
+	} else if _, ok := lds[clockJob]; ok {
+		delete(lds, clockJob)
+		changed = true
+	}
+	if changed {
 		out, err := plist.Marshal(doc, plist.BinaryFormat)
 		if err != nil {
 			return fmt.Errorf("marshal launchd.plist: %w", err)
@@ -908,7 +941,7 @@ func ensureOwnJobs(root string) error {
 			return err
 		}
 		if st, err = os.Stat(cachePath); err == nil {
-			wantStamp = ownJobsStamp(root, st)
+			wantStamp = ownJobsStamp(root, st) + suffix
 		}
 	}
 	_ = writeFileAtomic(ownStampPath, []byte(wantStamp))
@@ -984,6 +1017,7 @@ func carPlayPhone(root string) bool {
 func jobCmd(args []string) (result error) {
 	fl := flag.NewFlagSet("job", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
+	clock := fl.Bool("companion-clock", false, "enable the optional companion stopwatch test endpoint")
 	carPlay := fl.Bool("carplay", false, "restore the iPhone's CarPlay services on demand")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
@@ -1069,6 +1103,10 @@ func jobCmd(args []string) (result error) {
 	if err := syncTweakDaemons(*root, *packages && !isWatch(*root)); err != nil {
 		fmt.Fprintf(os.Stderr, "fwprep: cannot list the daemons tweaks ask for: %v\n", err)
 	}
+	// Older installs also need the one-time watch setup default.
+	if err := seedWatchRestore(*root); err != nil {
+		fmt.Fprintf(os.Stderr, "fwprep: cannot initialize watch restore status: %v\n", err)
+	}
 	if !isWatch(*root) && *islandFill != "" {
 		if err := syncSpringBoardIslandFill(*root, *islandFill == "yes"); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot set Dynamic Island fill: %v\n", err)
@@ -1109,10 +1147,10 @@ func jobCmd(args []string) (result error) {
 		return errors.Join(packagesErr, stageErr, jobErr)
 	}
 	if err := refreshCachePatches(*root); err != nil {
-		return errors.Join(err, ensureOwnJobs(*root))
+		return errors.Join(err, ensureGuestJobs(*root, *clock))
 	}
 	if err := refreshSoftPacga(*root, pacgaByCore); err != nil {
-		return errors.Join(err, ensureOwnJobs(*root))
+		return errors.Join(err, ensureGuestJobs(*root, *clock))
 	}
 	if !isWatch(*root) {
 		// Wi-Fi registration can retry next boot. A damaged preferences
@@ -1128,7 +1166,7 @@ func jobCmd(args []string) (result error) {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot set managed global preferences: %v\n", err)
 		}
 	}
-	if err := ensureOwnJobs(*root); err != nil {
+	if err := ensureGuestJobs(*root, *clock); err != nil {
 		return err
 	}
 	// Once the cache is whole and made of the firmware's again, where it had to be: the jobs
