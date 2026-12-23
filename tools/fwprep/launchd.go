@@ -723,8 +723,8 @@ var watchOwnLabels = map[string]bool{
 	"com.apple.watchpresenced":             true,
 }
 
-// Disabled on a watch only. Its registry has no motion sensors to serve
-// (registry.go). Neither locationd nor passd ran there previously.
+// Disabled on a watch only. The raw accelerometer uses the HID path
+// directly. It does not require locationd's device motion services.
 var watchDisabledLabels = []string{
 	"com.apple.deviceconfigurationd",
 	"com.apple.DeviceConfigurationAgent",

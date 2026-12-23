@@ -147,3 +147,30 @@ records or grant data access for this test.
 The guest Mach timebase is 125/3 even where the host uses a different
 counter frequency. This service check does not establish HealthKit
 authorization, sensor input, exercise tracking or cross-device health sync.
+
+## Watch accelerometer
+
+Build the optional guest test on a Mac with the watchOS SDK.
+
+```sh
+mkdir -p build/guest
+xcrun --sdk watchos clang -target arm64e-apple-watchos27.2 -fobjc-arc \
+    -Wall -Wextra -Werror -framework Foundation -framework CoreMotion \
+    tests/companion/watchmotion.m -o build/guest/watchmotion
+codesign -f -s - build/guest/watchmotion
+```
+
+Use a disposable watch on a device with an accelerometer. Boot once with
+the new registry before testing. With the guest stopped, stage the signed
+binary under /usr/local/bin and use a temporary RunAtLoad launchd job
+as mobile with stdout redirected to a test file. Follow the cache backup
+and restore pattern in scripts/test-audio.sh, targeting the **watch** root.
+Keep the panel attached and the phone still. The job waits 38 seconds for
+startup, requests updates at 50 ms intervals for 20 seconds and checks
+for finite, nonzero gravity readings with increasing timestamps. Expect
+at least 100 valid samples, zero invalid samples and stopped=1. Remove the
+test job, executable and output after the run.
+
+Only raw acceleration is covered. Reported Core Motion availability alone
+does not establish that any samples were delivered. Run the model checks
+with `cd tools/fwprep && ./with-apfs.sh test -run TestMotionServicesByDevice .`.

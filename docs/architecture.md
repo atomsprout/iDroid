@@ -347,8 +347,10 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   vector, rotation rate, user acceleration), which `locationd` reads through IOHIDLib's
   FastPath from a latest sample shared between processes, and which way up the phone is
   held (from gravity, sent when it changes), from which `locationd` tells `backboardd` how
-  to turn the screen. `locationd` is enabled again for this (on a phone only: a watch's
-  registry has no motion services).
+  to turn the screen. The watch uses the same panel link for raw accelerometer
+  updates through Core Motion. Its registry omits device motion and orientation
+  services and leaves `locationd` disabled. Samples describe the Android device's
+  movement. They do not provide wrist detection or step counts.
 - **Ambient light (`AmbientLight.java`).** The registry's `als` service (Apple's page 0xFF00,
   usage 4, `ALSSensorType` 9) is a colour light sensor to CoreBrightness. While iOS wants its
   samples, Android's light sensor gives the lux and, where the phone has one Android names
