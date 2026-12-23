@@ -45,3 +45,21 @@ synchronizing more than 128 laps or running longer than a day.
 Run the host checks from the repository root with
 `javac -d build/test-pair app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java`
 and `java -cp build/test-pair dev.idroid.panel.StopwatchPairTest`.
+
+## Automatic window regression checks
+
+Use an Android device with picture-in-picture permission and both systems
+installed. Start from a stopped app, not a task switch.
+
+1. With default settings, boot iPhone. Verify that no watch window opens.
+2. In **Settings → Navigation and input**, enable **Open Apple Watch with
+   iPhone**. Restart iPhone. Wait for the Home Screen and then the watch
+   face in a floating window. The phone must still accept input.
+3. Expand the watch and return with **iPhone**. Open the watch manually
+   and tap **Float**. Close the window with × and switch apps. There should
+   be no automatic reopening during this phone boot.
+4. Start the app cold again. Check that the window returns once. Turn the
+   setting off and repeat. Only the phone should start.
+5. Check safe mode, screen pinning and a missing watch installation
+   separately. None should start a second guest automatically. Removing
+   either system clears the setting.

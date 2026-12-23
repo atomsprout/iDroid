@@ -30,6 +30,7 @@ import java.util.function.Supplier;
 
 /** A second panel, in :watch. Never changes the device selected by the main process. */
 public final class WatchActivity extends MainActivity {
+    static final String AUTO_FLOAT = "float-watch-on-boot";
     static volatile boolean companion;
 
     public WatchActivity() {
@@ -108,7 +109,15 @@ public final class WatchActivity extends MainActivity {
         }
     }
 
-    private void minimize() {
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused || controls == null || isFinishing() || isInPictureInPictureMode()
+                || !getIntent().getBooleanExtra(AUTO_FLOAT, false)) return;
+        getIntent().removeExtra(AUTO_FLOAT);
+        if (!minimize()) finish();
+    }
+
+    private boolean minimize() {
         String label = getString(R.string.companion_crown);
         PendingIntent press = PendingIntent.getBroadcast(this, 0, new Intent(this, Crown.class),
                 PendingIntent.FLAG_IMMUTABLE);
@@ -118,11 +127,12 @@ public final class WatchActivity extends MainActivity {
                 .setActions(java.util.Collections.singletonList(crown))
                 .build();
         try {
-            if (enterPictureInPictureMode(params)) return;
+            if (enterPictureInPictureMode(params)) return true;
         } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
             android.util.Log.w("iDroid", "Watch PiP unavailable", e);
         }
         android.widget.Toast.makeText(this, R.string.companion_pip_failed, android.widget.Toast.LENGTH_LONG).show();
+        return false;
     }
 
     @Override public void onPictureInPictureModeChanged(boolean small, android.content.res.Configuration config) {

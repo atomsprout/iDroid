@@ -45,6 +45,7 @@ final class Kernel {
     private static VideoDecoderLink video;  // owned by this boot, not by an Activity
     private static boolean shuttingDown;  // terminal for this app process, guarded by Kernel.class
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
+    private static volatile int floatWatchBoot = -1;
     private static volatile int carPlayBluetoothBoot = -1;
     private static final Object bootLock = new Object();  // a boot beginning and a watcher reporting do not cross
     private static final Object exitLock = new Object();  // guards unexpected-exit analysis per boot
@@ -377,6 +378,9 @@ final class Kernel {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(home, "ikernel.log"))
                     .start();
+            if (device == Device.PHONE && !safe && program.isEmpty() && extra.isEmpty()
+                    && panelPrefs.getBoolean(WatchActivity.AUTO_FLOAT, false) && Device.WATCH.installed(c))
+                floatWatchBoot = thisBoot;
             if (enableIap) carPlayBluetoothBoot = thisBoot;
             synchronized (boot) {
                 boot.launched = android.os.SystemClock.elapsedRealtime();
@@ -451,6 +455,15 @@ final class Kernel {
     /** The boot this is: a watcher reports only while its own is still the latest. */
     static int generation() {
         return generation;
+    }
+
+    // Consumed on the phone UI thread. Dismissing the watch must not reopen
+    // it on the next focus change, Home Screen notification or recreation.
+    static boolean takeWatchLaunch(int readyBoot) {
+        if (readyBoot < 0 || readyBoot != floatWatchBoot || readyBoot != generation
+                || !started() || ended()) return false;
+        floatWatchBoot = -1;
+        return true;
     }
 
     static boolean carPlayBluetooth() {
@@ -624,6 +637,9 @@ final class Kernel {
             if (!f.renameTo(to)) {
                 Log.w(TAG, "cannot move " + f + " aside");
                 moved = false;
+            } else if ((d == Device.PHONE || d == Device.WATCH) && name.equals("root")) {
+                c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+                        .remove(WatchActivity.AUTO_FLOAT).apply();
             } else if (d == Device.MAC && name.equals("root")) {
                 IosFiles.rootsChanged(c);
             }

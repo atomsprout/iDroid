@@ -22,6 +22,8 @@
     <string name="nav_back">返回</string>
     <string name="nav_switcher">多工</string>
     <string name="nav_output">Android 媒體輸出</string>
+    <string name="companion_auto_float">隨 iPhone 開啟 Apple Watch</string>
+    <string name="companion_auto_float_detail">iPhone 啟動後自動顯示手錶浮動視窗。同時執行兩個系統會增加記憶體用量和耗電量。</string>
     <string name="companion_open">打開 Apple Watch</string>
     <string name="companion_remote">遙控</string>
     <string name="companion_return">返回 iPhone</string>
