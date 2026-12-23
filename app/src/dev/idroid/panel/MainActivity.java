@@ -1274,7 +1274,8 @@ public class MainActivity extends Activity {
         // PanelLink's connect handshake never sends its default (ring=true) ahead
         // of the actual Android ringer mode (#1103).
         startLink.ringer(audio.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL);
-        final AudioLink startSound = new AudioLink();
+        AudioLink held = BackgroundService.takeAudio();  // it played on while the panel was away
+        final AudioLink startSound = held != null ? held : new AudioLink();
         sound = startSound;
         syncGuestDisplay();
         if (!watch && !mac) {
@@ -1617,7 +1618,8 @@ public class MainActivity extends Activity {
             inputFocus(false);
         }
         if (volume != null) volume.stop();
-        if (sound != null) sound.stop();
+        // (Where a newer activity has the panel already, it has its own link too.)
+        if (sound != null && !(visible == self && BackgroundService.keepAudio(sound))) sound.stop();
         link.stop();
         if (homeReady != null) homeReady.stop();
         if (external != null) external.stop();
