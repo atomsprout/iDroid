@@ -602,6 +602,11 @@ func disableDaemonsBut(dir string, watch bool, restored map[string]bool) error {
 	for _, label := range launchdReenabledLabels {
 		delete(disabled, label)
 	}
+	if watch {
+		// Older watch roots disabled healthlited because it requires a
+		// 125/3 Mach timebase. ikernel now scales host ticks to 24 MHz.
+		delete(disabled, "com.apple.healthlited")
+	}
 	for _, label := range disabledLabels(watch) {
 		if restored[label] {
 			delete(disabled, label)

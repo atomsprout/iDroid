@@ -581,7 +581,10 @@ func launchdPruneStamp(root string) string {
 	if isTV(root) {
 		return strings.TrimSpace(launchdPruneVersion) + "-tv1\n"
 	}
-	if !isWatch(root) && !hasAppCryptex(root) {
+	if isWatch(root) {
+		return strings.TrimSpace(launchdPruneVersion) + "-watch1\n"
+	}
+	if !hasAppCryptex(root) {
 		return strings.TrimSuffix(launchdPruneVersion, "\n") + "-noapp\n"
 	}
 	return launchdPruneVersion
@@ -720,10 +723,8 @@ var watchOwnLabels = map[string]bool{
 	"com.apple.watchpresenced":             true,
 }
 
-// Disabled on a watch only: healthlited asserts the Mach timebase is the Apple chips' 125/3,
-// and here the guest reads the host's counter, whose rate is the host's. locationd: a watch's
-// registry has no motion sensors to serve (registry.go), and it was never run there, nor
-// was passd.
+// Disabled on a watch only. Its registry has no motion sensors to serve
+// (registry.go). Neither locationd nor passd ran there previously.
 var watchDisabledLabels = []string{
 	"com.apple.deviceconfigurationd",
 	"com.apple.DeviceConfigurationAgent",
@@ -733,7 +734,6 @@ var watchDisabledLabels = []string{
 	"com.apple.spotlight.IndexAgent",
 	"com.apple.homed",
 	"com.apple.rapportd",
-	"com.apple.healthlited",
 	"com.apple.locationd",
 	"com.apple.passd",
 }

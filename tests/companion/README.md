@@ -129,3 +129,21 @@ on restart and leaves existing copies in place.
 
 Run `javac -d build/test-pair app/src/dev/idroid/panel/AlarmPair.java app/tests/AlarmPairTest.java`
 and `java -cp build/test-pair dev.idroid.panel.AlarmPairTest`.
+
+## watchOS health service regression checks
+
+Use a disposable watch installation. There is no need to import health
+records or grant data access for this test.
+
+1. Start with a watch prepared before the healthlited change. Boot with
+   the updated fwprep. Check that the watch launchd cache contains
+   com.apple.healthlited, with its Mach services and without RunAtLoad,
+   KeepAlive or LaunchEvents. Check the old disabled override is absent.
+2. Check process uptime across opening Activity and Workout. A first-use
+   welcome screen is sufficient here. Look for timebase assertions and
+   repeated restarts. Cold boot again and compare the launchd cache.
+3. Run `cd tools/fwprep && ./with-apfs.sh test -run TestWatchHealthliteMigration .`.
+
+The guest Mach timebase is 125/3 even where the host uses a different
+counter frequency. This service check does not establish HealthKit
+authorization, sensor input, exercise tracking or cross-device health sync.
