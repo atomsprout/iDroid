@@ -7,20 +7,31 @@ import java.util.UUID;
 
 /** Memory-only correspondence between new one-shot alarms in a live session. */
 final class AlarmPair {
-    static final int ADD = 1, EDIT = 2, REMOVE = 3;
+    static final int ADD = 1, EDIT = 2, REMOVE = 3, DISMISS = 4;
     static final class Row {
         final UUID id;
         final long value;
-        final double modified;
+        final double modified, fired, dismissed;
 
         Row(UUID id, long value, double modified) {
+            this(id, value, modified, 0, 0);
+        }
+
+        Row(UUID id, long value, double modified, double fired, double dismissed) {
+            this.fired = fired;
+            this.dismissed = dismissed;
             this.id = id;
             this.value = value;
             this.modified = modified;
         }
 
         boolean same(Row r) {
-            return r != null && id.equals(r.id) && value == r.value && modified == r.modified;
+            return r != null && id.equals(r.id) && value == r.value && modified == r.modified
+                    && fired == r.fired && dismissed == r.dismissed;
+        }
+
+        boolean ringing() {
+            return fired > 0 && dismissed == 0;
         }
     }
 
@@ -42,7 +53,7 @@ final class AlarmPair {
 
     // A session ends on concurrent writes, a missed update or a failed
     // readback. Never infer identity from a matching hour and minute.
-    Change next(Map<UUID, Row> p, Map<UUID, Row> w) {
+    Change next(Map<UUID, Row> p, Map<UUID, Row> w, double now) {
         Map<UUID, Row> oldP = phone, oldW = watch;
         phone = p;
         watch = w;
@@ -50,7 +61,14 @@ final class AlarmPair {
         boolean fromPhone = !same(oldP, p);
         boolean fromWatch = !same(oldW, w);
         if (fromPhone == fromWatch) {
-            if (fromPhone) pairs.clear();
+            if (fromPhone) {
+                // Both switches can drop in the same poll. Preserve only
+                // a known pair entering the same firing event together.
+                Row a = difference(oldP, p), b = difference(oldW, w);
+                if (a == null || b == null || !b.id.equals(pairs.get(a.id))
+                        || !a.ringing() || !b.ringing() || a.fired != b.fired
+                        || !armed(oldP.get(a.id), oldW.get(b.id))) pairs.clear();
+            }
             return null;
         }
         Map<UUID, Row> src = fromPhone ? p : w, prev = fromPhone ? oldP : oldW;
@@ -67,8 +85,18 @@ final class AlarmPair {
             if (e.getValue().equals(changed.id)) peer = e.getKey();
         Row before = dst.get(peer);
         if (old != null && before == null) return null;
+        if (old != null && desired != null && desired.ringing()
+                && old.value > 0 && (armed(old, before)
+                    || (before.ringing() && before.fired == desired.fired))) return null;
         if (peer != null) pairs.remove(fromPhone ? changed.id : peer);
-        if (changed.value == 0 || (old != null && old.value != before.value)) return null;
+        // Only a fresh stop after observing both alarms ringing can
+        // dismiss the other. Never infer intent from a switch turning off.
+        if (old != null && old.ringing() && before.ringing() && desired != null
+                && old.fired == before.fired && desired.fired == old.fired
+                && desired.dismissed >= old.fired && desired.dismissed <= now
+                && now - desired.dismissed <= 2 && now - old.fired < 60)
+            return new Change(fromPhone, DISMISS, before, null);
+        if (changed.value == 0 || (old != null && (old.value == 0 || old.value != before.value))) return null;
         if (desired != null) {
             for (Row r : dst.values())
                 if (r != before && Math.abs(r.value) == Math.abs(desired.value)) return null;
@@ -80,6 +108,10 @@ final class AlarmPair {
         return new Change(fromPhone, old == null ? ADD : desired == null ? REMOVE : EDIT, before, desired);
     }
 
+    private static boolean armed(Row a, Row b) {
+        return a != null && b != null && a.value > 0 && a.value == b.value;
+    }
+
     private void link(boolean toWatch, UUID source, UUID target) {
         pairs.put(toWatch ? source : target, toWatch ? target : source);
     }
@@ -88,7 +120,10 @@ final class AlarmPair {
         Map<UUID, Row> prior = c.toWatch ? watch : phone;
         Row changed = difference(prior, result);
         if (changed == null) return false;
-        if (c.op == REMOVE) {
+        if (c.op == DISMISS) {
+            if (!changed.id.equals(c.before.id) || !result.containsKey(changed.id)
+                    || changed.fired != c.before.fired || changed.dismissed < changed.fired) return false;
+        } else if (c.op == REMOVE) {
             if (result.containsKey(c.before.id) || !c.before.same(changed)) return false;
         } else {
             if (changed.value != c.desired.value || !result.containsKey(changed.id)

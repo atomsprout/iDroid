@@ -116,8 +116,20 @@ Clock → Alarms and watch Alarms. Wait for both lists to load, then:
    each change in both lists before proceeding. Delete it on iPhone.
 2. Add another on iPhone. Expand the watch, select the alarm, scroll down
    and delete. Check that only the matching phone alarm disappeared.
-3. Let a third one fire. Stop and clean up on each device separately.
-   Firing ends the association to avoid interrupting either alert.
+3. Let a third alarm fire on both screens. Wait a few seconds, then stop it
+   on iPhone within the first minute. Check both alerts disappear. Repeat
+   with another alarm, this time stopping on the watch.
+4. Snooze on the phone. The watch alert should remain. Stop it separately,
+   then clean up both lists, including the snoozed alarm.
+
+This revision requires a fresh opt-in because Stop can silence both
+alerts. The relay must have seen both linked IDs firing at the same
+instant in guest time. A switch turning off at fire time is insufficient.
+It checks for a new dismissal timestamp within two seconds of the poll,
+rechecks the source and asks the other guest to stop only the unchanged,
+still-firing event. Very early stops can be missed. The model records
+a dismissal, not the physical tap. Other system actions that produce
+the same dismissal state in the first minute could propagate too.
 
 The relay compares up to 32 rows per list in memory. It pairs new alarms
 by native IDs after readback, never by matching time. It only copies the

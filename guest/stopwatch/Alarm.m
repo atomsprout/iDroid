@@ -15,6 +15,9 @@
 - (BOOL)isEnabled;
 - (NSDate *)lastModifiedDate;
 - (NSDate *)firedDate;
+- (NSDate *)dismissedDate;
+- (NSUInteger)dismissedAction;
+- (id)dismissAlarmWithIdentifier:(NSString *)identifier;
 - (NSUInteger)hour;
 - (NSUInteger)minute;
 - (id)initWithHour:(NSUInteger)hour minute:(NSUInteger)minute;
@@ -27,12 +30,12 @@
 - (id)mtSynchronousResult:(NSError **)error;
 @end
 
-enum { Read = 0, Add, Edit, Remove, Limit = 32 };
-#define MAGIC 0x314d4c41
+enum { Read = 0, Add, Edit, Remove, Dismiss, Limit = 32 };
+#define MAGIC 0x324d4c41
 typedef struct {
   uuid_t uuid;
   int64_t value; // minute of day + 1, negative if off, zero if excluded
-  double modified;
+  double modified, fired, dismissed;
 } Row;
 typedef struct {
   uint64_t magic, op;
@@ -44,7 +47,7 @@ typedef struct {
   uint64_t magic, count;
   Row rows[Limit];
 } List;
-_Static_assert(sizeof(Request) == 64 && sizeof(List) == 1040, "Alarm wire layout");
+_Static_assert(sizeof(Request) == 80 && sizeof(List) == 1552, "Alarm wire layout");
 
 static BOOL snapshot(id manager, List *list, NSArray **items) {
   NSArray *alarms = [manager alarmsSync];
@@ -59,11 +62,22 @@ static BOOL snapshot(id manager, List *list, NSArray **items) {
     Row *r = &list->rows[i];
     [key getUUIDBytes:r->uuid];
     r->modified = [[alarm lastModifiedDate] timeIntervalSinceReferenceDate];
-    // After a fire the system switches an alarm off automatically. Never
-    // forward that transition or a subsequent dismissal to the other side.
     if ([alarm isSleepAlarm] || [alarm repeats] || [alarm isSnoozed] ||
-        [alarm isFiring] || [alarm firedDate] || [alarm hour] > 23 || [alarm minute] > 59)
+        [alarm hour] > 23 || [alarm minute] > 59)
       continue;
+    // Firing automatically turns off the switch. Keep it out of the edit
+    // path, even after the system has recorded a dismissal.
+    if ([alarm isFiring] || [alarm firedDate]) {
+      if (![alarm isEnabled] && [alarm firedDate]) {
+        if ([alarm isFiring] && ![alarm dismissedDate])
+          r->fired = [[alarm firedDate] timeIntervalSinceReferenceDate];
+        else if (![alarm isFiring] && [alarm dismissedDate] && ![alarm dismissedAction]) {
+          r->fired = [[alarm firedDate] timeIntervalSinceReferenceDate];
+          r->dismissed = [[alarm dismissedDate] timeIntervalSinceReferenceDate];
+        }
+      }
+      continue;
+    }
     r->value = 1 + 60 * [alarm hour] + [alarm minute];
     if (![alarm isEnabled])
       r->value = -r->value;
@@ -75,13 +89,16 @@ static BOOL snapshot(id manager, List *list, NSArray **items) {
 
 static BOOL applyChange(id manager, Request q, List *list, NSArray *items, NSSet *baseline) {
   double now = [NSDate timeIntervalSinceReferenceDate];
-  if (!(q.deadline >= now && q.deadline <= now + 2) || q.op > Remove ||
-      q.desired < -1440 || q.desired > 1440 || (q.desired == 0) != (q.op == Remove))
+  if (!(q.deadline >= now && q.deadline <= now + 2) || q.op > Dismiss ||
+      q.desired < -1440 || q.desired > 1440 || (q.desired == 0) != (q.op == Remove || q.op == Dismiss))
     return NO;
   id current = nil;
   for (NSUInteger i = 0; i < list->count; ++i) {
     Row *r = &list->rows[i];
-    if (!memcmp(&q.before, r, sizeof(Row)) && r->value &&
+    BOOL eligible = q.op == Dismiss
+        ? r->fired > 0 && !r->dismissed && now >= r->fired && now - r->fired < 60
+        : r->value != 0;
+    if (!memcmp(&q.before, r, sizeof(Row)) && eligible &&
         ![baseline containsObject:[items[i] alarmIDString]]) {
       current = items[i];
     } else if (q.desired && llabs(r->value) == llabs(q.desired)) {
@@ -91,7 +108,9 @@ static BOOL applyChange(id manager, Request q, List *list, NSArray *items, NSSet
   if ((current == nil) != (q.op == Add) || (q.op == Add && list->count == Limit))
     return NO;
   id future;
-  if (q.op == Remove) {
+  if (q.op == Dismiss) {
+    future = [manager dismissAlarmWithIdentifier:[current alarmIDString]];
+  } else if (q.op == Remove) {
     future = [manager removeAlarm:current];
   } else {
     NSUInteger minutes = llabs(q.desired) - 1;
