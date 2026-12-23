@@ -233,9 +233,16 @@ for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid
   fi
 done
 (cd "$O" && zip -q -r base.apk assets/daemons)
-if [ "${IDROID_NATIVE_STOPWATCH:-0}" = 1 ]; then
-  tests/companion/build-native.sh "$O/assets"
-  (cd "$O" && zip -q -r base.apk assets/native-clock-phone assets/native-clock-watch)
+clock=build/guest-stopwatch
+if [ -s "$clock/native-clock-phone/idroid-stopwatch.dylib" ] &&
+   [ -s "$clock/native-clock-watch/idroid-stopwatch.dylib" ]; then
+  for side in phone watch; do
+    mkdir -p "$O/assets/native-clock-$side"
+    cp "$clock/native-clock-$side/idroid-stopwatch.dylib" "$O/assets/native-clock-$side/"
+  done
+  (cd "$O" && zip -q base.apk assets/native-clock-phone/idroid-stopwatch.dylib assets/native-clock-watch/idroid-stopwatch.dylib)
+else
+  echo "build-apk.sh: no complete stopwatch pair; run scripts/build-installer.sh for companion sync"
 fi
 mkdir -p "$O/assets/daemons-mac"
 if [ -f build/guest-dns/idroid-dns-mac ]; then

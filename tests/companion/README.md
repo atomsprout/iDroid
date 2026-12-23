@@ -1,8 +1,10 @@
 # Native stopwatch experiment
 
-Build with `IDROID_NATIVE_STOPWATCH=1 scripts/build-apk.sh` on a Mac with
-iPhoneOS and WatchOS SDKs. Use disposable test installations. This modifies
-the actual stopwatches. The normal APK omits the adapters. Safe mode, a custom
+The normal full APK includes both adapters. The standard Mac guest build
+(`scripts/build-installer.sh`) stages them for `scripts/build-apk.sh`.
+Install both systems before booting iPhone. Restart iPhone if the watch was
+installed later. A standalone watch does not load the adapter. Use test data
+because this modifies the actual stopwatches. Safe mode, a custom
 guest command or extra kernel options skip loading the adapter.
 
 1. Open Clock → Stopwatch on iPhone and Stopwatch on the companion watch.

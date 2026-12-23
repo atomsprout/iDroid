@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import <Foundation/Foundation.h>
-// Test adapter for the built-in stopwatch apps. Selector names and signatures
+// Guest adapter for the built-in stopwatch apps. Selector names and signatures
 // observed via Objective-C runtime introspection on 24B156 and 24S118.
 // Both models use NSDate reference seconds for a running start. Normalize
 // their opposite running/paused enums and preserve the destination identity.
-#include <TargetConditionals.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -83,7 +82,7 @@ static uint64_t epoch;
 static Packet operate(Packet q) {
   Packet r = {.magic = q.magic, .epoch = epoch, .state = Unavailable};
   @try {
-    id w = TARGET_OS_WATCH
+    id w = IDROID_WATCH
                ? [NSClassFromString(@"NTSStopwatchModel") sharedStopwatchModel]
                : nil;
     id c = w ? nil : timer(), vm = [c viewModel], p = [vm getStopwatch];
@@ -258,7 +257,7 @@ static void serve(void) {
 __attribute__((constructor)) static void begin(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     NSString *expected =
-        TARGET_OS_WATCH ? @"com.apple.NanoStopwatch" : @"com.apple.mobiletimer";
+        IDROID_WATCH ? @"com.apple.NanoStopwatch" : @"com.apple.mobiletimer";
     if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:expected])
       return;
     do {

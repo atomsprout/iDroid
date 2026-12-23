@@ -345,9 +345,13 @@ final class Kernel {
                 repair = false;
             }
         }
-        // Only the experimental APK includes the stopwatch adapter. Leave safe
-        // mode and all explicit developer launch arguments alone.
-        if (!safe && program.isEmpty() && extra.isEmpty() && GuestFiles.stopwatch(c, device, root)) {
+        // Load only for the supported companion pair. The phone boots before
+        // the user opens the watch, so check its installation at phone boot.
+        if (!safe && program.isEmpty() && extra.isEmpty()
+                && ((device == Device.PHONE && Device.WATCH.installed(c))
+                    || (device == Device.WATCH && WatchActivity.companion))
+                && "24B156".equals(Device.PHONE.build) && "24S118".equals(Device.WATCH.build)
+                && GuestFiles.stopwatch(c, device, root)) {
             if (WatchActivity.companion) NativeStopwatch.start(c);
             cmd.add("--only");
             cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch");
