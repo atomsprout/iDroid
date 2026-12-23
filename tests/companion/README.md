@@ -33,9 +33,14 @@ The phone stores offsets relative to the current lap. The watch records a
 lap at an absolute date. Each screen refreshes independently.
 A sender supplies the receiver's process epoch, prior state and value, plus
 a short deadline. The receiver verifies them before changing its model and
-returns a fresh sample. Conflicts end the session. Reconnect starts with
-matching snapshots and never replays requests. Sampling can miss rapid
-intermediate transitions. The latest snapshot wins while one side sleeps.
+returns a fresh sample. A read stalled for five seconds ends the link.
+After reconnecting, both sides must send fresh samples. Only a single
+change relative to the last agreement between the same two app processes
+can propagate. Independent changes, an unconfirmed write or a process
+restart require matching readings before sync resumes. Reset both if
+necessary. No pending request or checkpoint is saved to disk. Sampling
+can miss rapid intermediate transitions, including a reset followed by
+new laps that differ from the other device’s saved history.
 
 The private sockets do not authenticate guests sharing the same Android UID.
 There is no Apple pairing, WatchConnectivity or account sync. No claim is

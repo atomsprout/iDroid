@@ -150,7 +150,13 @@ static Packet operate(Packet q) {
         double anchor = q.state == Running
                             ? q.value
                             : (r.state == Running ? r.value : now - elapsed);
-        if (r.state != Running)
+        // A pause and resume can happen entirely between samples. Rebase
+        // the open lap without discarding any completed splits.
+        bool rebase = r.state == Running && q.state == Running &&
+                      fabs(r.value - anchor) > 0.001;
+        if (rebase)
+          [w stopAtTime:r.value + completed];
+        if (r.state != Running || rebase)
           [w startAtTime:anchor + [w elapsedTotalTime]];
         for (size_t i = r.count; i < q.count; i++) {
           completed += q.laps[i];

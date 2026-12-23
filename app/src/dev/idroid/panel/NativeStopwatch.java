@@ -88,8 +88,14 @@ final class NativeStopwatch {
                 Sample current = exchange(socket, null, null);
                 Sample next = pair.observe(side, current);
                 if (next != null && active == this) {
-                    Sample reply = exchange(socket, current, next);
-                    pair.confirm(side, next, reply);
+                    Sample reply;
+                    try {
+                        reply = exchange(socket, current, next);
+                        pair.confirm(side, next, reply);
+                    } catch (IOException | RuntimeException e) {
+                        pair.unconfirmed();
+                        throw e;
+                    }
                     android.util.Log.i("iDroid", "Native stopwatch confirmed by "
                             + (side == 0 ? "phone" : "watch") + " state=" + reply.state);
                 }
@@ -104,11 +110,13 @@ final class NativeStopwatch {
         }
     }
 
-    private void link() throws IOException, InterruptedException {
+    private void link(StopwatchPair pair) throws IOException, InterruptedException {
         try (HostSocket p = HostSocket.connect(phone); HostSocket w = HostSocket.connect(watch)) {
             phoneLink = p;
             watchLink = w;
-            StopwatchPair pair = new StopwatchPair();
+            p.setSoTimeout(5000);
+            w.setSoTimeout(5000);
+            pair.beginLink();
             Thread worker = new Thread(() -> follow(pair, p, 0), "phone-stopwatch");
             worker.start();
             follow(pair, w, 1);
@@ -119,14 +127,15 @@ final class NativeStopwatch {
     }
 
     private void run() {
+        StopwatchPair pair = new StopwatchPair();
         try {
             while (active == this) {
                 if (phone.exists() && watch.exists()) {
                     try {
-                        link();
+                        link(pair);
                     } catch (IOException | RuntimeException ignored) {
                         // Processes may disappear or leave a socket path behind.
-                        // A new session always requires matching live snapshots.
+                        // Reconciliation waits for two fresh, live snapshots.
                     }
                 }
                 Thread.sleep(350);
