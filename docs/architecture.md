@@ -169,9 +169,15 @@ if there is a matching undismissed timer. A new trigger can wake a sleeping
 guest via HID System Wake Up. It does not wake Android or press the Crown.
 The preferences write may lag expiry by several seconds.
 
+When watchOS is installed, GuestFiles passes `-watch-companion` to
+`fwprep job` at iPhone boot. This restores the phone's wcd Mach services
+on demand. The watch already has its own wcd job. Activating a native
+WatchConnectivity session on the phone can succeed with no paired device.
+The clock relay runs independently of these services.
+
 Both guests can also use the host's loopback network, which other
-Android applications share. This does not implement Apple pairing, WatchConnectivity,
-account sync or health data transfer.
+Android applications share. Apple pairing, WatchConnectivity message
+delivery, account sync and health data transfer remain unsupported.
 
 The watch's panel is drawn a whole number of times its
 own pixels inside a case (`WatchCase`), whose Digital Crown turns under a finger: the panel

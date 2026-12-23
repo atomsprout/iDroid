@@ -175,7 +175,7 @@ Only raw acceleration is covered. Reported Core Motion availability alone
 does not establish that any samples were delivered. Run the model checks
 with `cd tools/fwprep && ./with-apfs.sh test -run TestMotionServicesByDevice .`.
 
-## WatchConnectivity activation on iPhone
+## WatchConnectivity activation on iPhone and watchOS
 
 Install both systems and cold boot iPhone. The Android launcher now adds
 `-watch-companion` to `fwprep job` for this phone. That restores the
@@ -183,8 +183,8 @@ firmware's wcd Mach services on demand. A subsequent boot without the
 watch installation drops the optional job again. The watch keeps its
 existing native job independently.
 
-For a smoke test, use an iOS app with WatchConnectivity. Retain this
-delegate and invoke `start()` when the app is in the foreground. No
+For a smoke test, use your own iOS and watchOS apps with WatchConnectivity.
+Retain this delegate and invoke `start()` when the app is in the foreground. No
 health data, message payload or extra permissions are needed.
 
 ```swift
@@ -192,26 +192,45 @@ import WatchConnectivity
 
 final class SessionCheck: NSObject, WCSessionDelegate {
     func start() {
-        guard WCSession.isSupported() else { return }
+        guard WCSession.isSupported(), WCSession.default.delegate == nil else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            print("state after 15s", WCSession.default.activationState.rawValue)
+        }
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
                  error: Error?) {
         print("activation", state.rawValue, error as Any)
         if state == .activated {
-            print("paired", session.isPaired, "reachable", session.isReachable)
+            print("reachable", session.isReachable)
+            #if os(iOS)
+            print("paired", session.isPaired)
+            #endif
         }
     }
 
+    #if os(iOS)
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) {}
+    #endif
 }
 ```
 
-Check for an activation callback with state 2 and no error. Repeat with
+On iPhone, check for an activation callback with state 2 and no error. Repeat with
 the watch running in PiP. On an unpaired installation, both flags should
 remain false in both tests. This verifies the native service lifecycle
 only. No watch is enrolled by activation. The clock adapters continue to
 use local sockets.
+
+On watchOS, keep the app in front and record the callback and the
+15-second sample separately. State 0 means activation has not completed.
+On Pixel 10 Pro, a foreground check in NanoStopwatch stayed at 0 while
+MobileTimer on the phone reached 2. Both wcd processes were running.
+In a separate trace, watch wcd accepted the NanoStopwatch connection,
+then failed to resolve application information for its communication ID.
+The paired device list was empty. These system apps are not a matching
+pair of WatchConnectivity clients. Repeat with an iOS app and its
+corresponding watchOS target configured in a companion app project
+before drawing conclusions about message delivery.
