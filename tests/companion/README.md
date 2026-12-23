@@ -68,3 +68,22 @@ installed. Start from a stopped app, not a task switch.
 5. Check safe mode, screen pinning and a missing watch installation
    separately. None should start a second guest automatically. Removing
    either system clears the setting.
+
+## Native countdown regression checks
+
+Open Clock → Timers on iPhone and Timers on the watch. Leave both idle
+for a second, then start a three-minute timer on the watch and tap Float.
+Pause, resume and cancel on the phone, waiting for both views after each
+tap. Repeat in reverse. Expand the floating watch and wake it before
+tapping its controls. The views can differ by a displayed second. Let a
+one-minute timer expire and dismiss the alerts independently.
+
+Each session starts disarmed. Verify that an existing timer on connection,
+concurrent starts, a second active timer or replacement by another UUID
+leave independent timers alone. Return both apps to idle to try again.
+Only the duration, running deadline and paused time are mirrored. Labels,
+sounds and alert dismissal stay local. Each native app may keep recents.
+
+Run the state tests with
+`javac -d build/test-pair app/src/dev/idroid/panel/CountdownPair.java app/tests/CountdownPairTest.java`
+and `java -cp build/test-pair dev.idroid.panel.CountdownPairTest`.

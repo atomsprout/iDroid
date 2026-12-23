@@ -9,7 +9,7 @@ build_adapter() {
     file="$dir/idroid-stopwatch.dylib"
     xcrun --sdk "$2" clang -target "arm64e-apple-${3}27.0" -Os -Wall -Wextra -Werror \
         -dynamiclib -fobjc-arc -framework Foundation -DIDROID_WATCH="$4" \
-        -install_name /usr/libexec/idroid-stopwatch.dylib guest/stopwatch/Stopwatch.m -o "$file"
+        -install_name /usr/libexec/idroid-stopwatch.dylib guest/stopwatch/Stopwatch.m guest/stopwatch/Countdown.m -o "$file"
     if [ "$1" = watch ] && [ "$2" = iphoneos ]; then
         # As for the watch Metal bundle, only link frameworks available in both guests.
         xcrun vtool -set-build-version watchos 27.0 27.0 -replace -output "$file.watch" "$file"

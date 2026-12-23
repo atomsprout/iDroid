@@ -16,8 +16,10 @@ final class NativeStopwatch {
     private static final long MAGIC = 0x324e5453, READ = 3;
     private static volatile NativeStopwatch active;
     private final File phone, watch;
+    private final NativeCountdown countdown;
 
     private NativeStopwatch(Context c) {
+        countdown = new NativeCountdown(c);
         phone = new File(Device.PHONE.home(c), PATH);
         watch = new File(Device.WATCH.home(c), PATH);
     }
@@ -25,13 +27,17 @@ final class NativeStopwatch {
     static synchronized void start(Context c) {
         if (active != null) return;
         active = new NativeStopwatch(c);
+        new Thread(active.countdown, "native-countdown").start();
         new Thread(active::run, "native-stopwatch").start();
     }
 
     static synchronized void stop() {
         NativeStopwatch old = active;
         active = null;
-        if (old != null) old.disconnect();
+        if (old != null) {
+            old.countdown.stop();
+            old.disconnect();
+        }
     }
 
     private volatile HostSocket phoneLink, watchLink;

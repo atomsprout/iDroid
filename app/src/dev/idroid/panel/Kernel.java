@@ -355,7 +355,7 @@ final class Kernel {
                 && GuestFiles.stopwatch(c, device, root)) {
             if (WatchActivity.companion) NativeStopwatch.start(c);
             cmd.add("--only");
-            cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch");
+            cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch,NanoTimer");
             cmd.add("--guest-env");
             cmd.add("DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-stopwatch.dylib");
         }
