@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
     private BootHelp bootHelp;
     private boolean tv;
     private boolean watch;
+    private WatchTimerWake timerWake;
     private boolean mac;
     private android.widget.FrameLayout macRoot;
     private int lastDensityDpi;
@@ -1254,6 +1255,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (watch && panel != null && link != null) timerWake = new WatchTimerWake(this, panel, link);
         if (displayManager != null) {
             if (Build.VERSION.SDK_INT >= 36) registerDisplayListenerApi36();
             else displayManager.registerDisplayListener(displayListener, volumeHandler);
@@ -1593,6 +1595,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (timerWake != null) { timerWake.stop(); timerWake = null; }
         bluetooth.stop();
         if (mic != null) { mic.focus(false); mic = null; }
         View decor = getWindow().peekDecorView();

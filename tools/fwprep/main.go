@@ -64,6 +64,8 @@ func main() {
 		err = dataCmd(os.Args[2:])
 	case "decrypt":
 		err = decryptCmd(os.Args[2:])
+	case "watch-timer":
+		err = watchTimerCmd()
 	case "job":
 		err = jobCmd(os.Args[2:])
 	case "locale":
@@ -96,6 +98,7 @@ func usage() {
        fwprep registry DEVICETREE OUT.bin
        fwprep registry -root DIR [DEVICETREE]
        fwprep data -root DIR -ikernel PATH [-lockscreen] [-island-fill yes|no|keep]
+       fwprep watch-timer < watch-timer-preferences
        fwprep job -root DIR [-packages] [-carplay] [-island-fill yes|no]
        fwprep locale -root DIR [-locale L] [-languages A,B] [-hour24 yes|no] [-dark yes|no]
        fwprep wifi -root DIR [-remove]

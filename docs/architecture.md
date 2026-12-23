@@ -163,6 +163,11 @@ restore that never starts. On Watch7,1 (24S118) this blocked Timers even after
 Carousel started. For a watch with ForceNoBuddy and SetupDone, fwprep initializes
 local restore progress to complete only when the pairedsync domain is absent.
 This can expose the first-use navigation tutorial and creates no phone pairing.
+While a watch panel is visible, WatchTimerWake observes changes to mobiletimerd's
+preferences. The fwprep watch-timer reader returns the latest trigger time only
+if there is a matching undismissed timer. A new trigger can wake a sleeping
+guest via HID System Wake Up. It does not wake Android or press the Crown.
+The preferences write may lag expiry by several seconds.
 
 Both guests can also use the host's loopback network, which other
 Android applications share. This does not implement Apple pairing, WatchConnectivity,

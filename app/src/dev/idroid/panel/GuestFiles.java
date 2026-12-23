@@ -543,7 +543,6 @@ final class GuestFiles {
         return copy(c, prefix, to, false);
     }
 
-    /** Same as {@link #copy(Context, String, File)} with a persistent fingerprint stamp for stable destinations. */
     static boolean stopwatch(Context c, Device device, File root) {
         if (device != Device.PHONE && device != Device.WATCH) return false;
         String prefix = device == Device.PHONE ? "native-clock-phone/" : "native-clock-watch/";
@@ -554,6 +553,7 @@ final class GuestFiles {
         }
     }
 
+    /** Same as {@link #copy(Context, String, File)} with a persistent fingerprint stamp for stable destinations. */
     private static int copyCached(Context c, String prefix, File to) {
         return copy(c, prefix, to, true);
     }
