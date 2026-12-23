@@ -167,6 +167,19 @@ final class WatchCase extends View {
         screenShape.addRoundRect(screen, inner, inner, Path.Direction.CW);
         // In the corner, clear of the band.
         float size = 44 * dp, gap = 12 * dp, left = 20 * dp, bottom = getHeight() - 96 * dp;
+        // A short companion window (especially with stats) can put this row on
+        // the watch. Keep the usual position in a wide left gutter, otherwise
+        // move below the case. Never leave invisible hit targets in tiny windows.
+        if (getContext() instanceof WatchActivity) {
+            if (left + 2 * size + gap > body.left)
+                bottom = Math.max(bottom, body.bottom + 8 * dp + size);
+            if (bottom > getHeight() - 8 * dp || bottom < size || left + 2 * size + gap > getWidth()) {
+                bandButton.setEmpty();
+                colourButton.setEmpty();
+                see();
+                return;
+            }
+        }
         bandButton.set(left, bottom - size, left + size, bottom);
         colourButton.set(left + size + gap, bottom - size, left + 2 * size + gap, bottom);
         see();
@@ -456,6 +469,7 @@ final class WatchCase extends View {
 
     /** The two buttons under the watch: the band off or on (a small watch, its band drawn or struck out), and its colour. */
     private void buttons(Canvas c) {
+        if (bandButton.isEmpty()) return;
         if (getContext() instanceof WatchActivity && ((WatchActivity) getContext()).isInPictureInPictureMode()) return;
         float r = bandButton.width() / 2, x = bandButton.centerX(), y = bandButton.centerY();
         fill.setShader(null);
