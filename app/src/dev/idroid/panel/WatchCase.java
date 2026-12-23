@@ -456,6 +456,7 @@ final class WatchCase extends View {
 
     /** The two buttons under the watch: the band off or on (a small watch, its band drawn or struck out), and its colour. */
     private void buttons(Canvas c) {
+        if (getContext() instanceof WatchActivity && ((WatchActivity) getContext()).isInPictureInPictureMode()) return;
         float r = bandButton.width() / 2, x = bandButton.centerX(), y = bandButton.centerY();
         fill.setShader(null);
         fill.setColor(0xFF1C1C1E);

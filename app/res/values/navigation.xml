@@ -26,8 +26,8 @@
     <string name="nav_unpin">Unpin screen</string>
     <string name="nav_pin_unavailable">Enable App Pinning in Android Security settings first</string>
     <string name="companion_open">Open Apple Watch</string>
-    <string name="companion_remote">Remote control</string>
-    <string name="companion_return">Back to iPhone</string>
+    <string name="companion_remote">Remote</string>
+    <string name="companion_return">iPhone</string>
     <string name="companion_failed">Could not start the companion watch. Check that iPhone is running and watchOS is set up.</string>
     <string name="companion_crown">Press Digital Crown</string>
     <string name="companion_home">Go to Home Screen</string>
@@ -38,4 +38,6 @@
     <string name="companion_unavailable">Not connected. Open both systems first.</string>
     <string name="companion_switch">Switching systems will turn off both iPhone and Apple Watch. Save your work on both devices first. A system without firmware will download it.</string>
     <string name="companion_restart">Restart iPhone and turn off Apple Watch? Save your work on both devices first.</string>
+    <string name="companion_pip">Float</string>
+    <string name="companion_pip_failed">Picture-in-picture is unavailable. Check the Android permission for iDroid.</string>
 </resources>

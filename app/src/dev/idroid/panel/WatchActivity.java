@@ -3,6 +3,10 @@
 package dev.idroid.panel;
 
 import android.app.ActivityManager;
+import android.app.PendingIntent;
+import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Process;
@@ -10,7 +14,10 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.Icon;
+import android.util.Rational;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -78,7 +85,7 @@ public final class WatchActivity extends MainActivity {
         button.setAllCaps(false);
         button.setTextSize(14);
         float dp = a.getResources().getDisplayMetrics().density;
-        int padding = Math.round(14 * dp);
+        int padding = Math.round(10 * dp);
         button.setPadding(padding, 0, padding, 0);
         button.setMinHeight(Math.round(48 * dp));
         button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
@@ -92,13 +99,46 @@ public final class WatchActivity extends MainActivity {
         return button;
     }
 
-    static LinearLayout withControls(MainActivity a, FrameLayout watch) {
+    private LinearLayout controls;
+
+    /** A tap on the compact window opens Android's actions, not the guest's touchscreen. */
+    public static final class Crown extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent intent) {
+            MainActivity.pressPipCrown();
+        }
+    }
+
+    private void minimize() {
+        String label = getString(R.string.companion_crown);
+        PendingIntent press = PendingIntent.getBroadcast(this, 0, new Intent(this, Crown.class),
+                PendingIntent.FLAG_IMMUTABLE);
+        RemoteAction crown = new RemoteAction(Icon.createWithResource(this, R.drawable.nav_watch), label, label, press);
+        PictureInPictureParams params = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(4, 5))
+                .setActions(java.util.Collections.singletonList(crown))
+                .build();
+        try {
+            if (enterPictureInPictureMode(params)) return;
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
+            android.util.Log.w("iDroid", "Watch PiP unavailable", e);
+        }
+        android.widget.Toast.makeText(this, R.string.companion_pip_failed, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean small, android.content.res.Configuration config) {
+        super.onPictureInPictureModeChanged(small, config);
+        if (controls != null) controls.setVisibility(small ? View.GONE : View.VISIBLE);
+    }
+
+    LinearLayout withControls(FrameLayout watch, PerformanceOverlay performance) {
+        MainActivity a = this;
         // Measure the controls first, even in split screen or with large text.
         // PanelView and WatchCase share exactly the same remaining rectangle.
         LinearLayout parent = new LinearLayout(a);
         parent.setOrientation(LinearLayout.VERTICAL);
         parent.setBackgroundColor(Color.BLACK);
-        LinearLayout bar = new LinearLayout(a);
+        LinearLayout bar = controls = new LinearLayout(a);
+        bar.setVisibility(isInPictureInPictureMode() ? View.GONE : View.VISIBLE);
         Button back = control(a, R.string.companion_return, R.drawable.ic_tray_back);
         back.setOnClickListener(v -> {
             a.startActivity(new Intent(a, MainActivity.class)
@@ -106,6 +146,13 @@ public final class WatchActivity extends MainActivity {
             a.finish();
         });
         bar.addView(back, new LinearLayout.LayoutParams(-2, -2, 1));
+        if (hasPip(a)) {
+            Button pip = control(a, R.string.companion_pip, R.drawable.nav_watch_pip);
+            pip.setOnClickListener(v -> minimize());
+            LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(-2, -2, 1);
+            middle.setMarginStart(Math.round(8 * getResources().getDisplayMetrics().density));
+            bar.addView(pip, middle);
+        }
         Button remote = control(a, R.string.companion_remote, R.drawable.nav_remote);
         remote.setOnClickListener(v -> CompanionRemote.show(a, Device.PHONE));
         LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(-2, -2, 1);
@@ -123,6 +170,9 @@ public final class WatchActivity extends MainActivity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         parent.addView(bar, lp);
+        LinearLayout.LayoutParams stats = new LinearLayout.LayoutParams(-2, -2);
+        stats.gravity = Gravity.CENTER_HORIZONTAL;
+        parent.addView(performance, stats);
         parent.addView(watch, new LinearLayout.LayoutParams(-1, 0, 1));
         return parent;
     }

@@ -69,6 +69,7 @@
         <!-- Keep the watch's process-local kernel, display and link state separate from iOS. -->
         <activity
             android:name=".WatchActivity"
+            android:supportsPictureInPicture="true"
             android:process=":watch"
             android:exported="false"
             android:taskAffinity="dev.idroid.panel.watch"
@@ -76,6 +77,10 @@
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustNothing|stateHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|navigation" />
+        <receiver
+            android:name=".WatchActivity$Crown"
+            android:process=":watch"
+            android:exported="false" />
         <!-- The settings, in a task of their own: opening them from the launcher's shortcut
              (which clears the task it starts in) leaves iOS's task as it is. -->
         <activity

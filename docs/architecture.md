@@ -139,6 +139,11 @@ startup with device changes, and cleanup of a companion is restricted to native 
 in the watch's working directories. Its display has a separate abstract socket on both
 the direct GPU path and the relay used to reconnect.
 
+The companion can enter Android picture-in-picture. Android handles placement and
+expansion. A private receiver forwards the PiP Crown action only to a visible pinned
+watch. In the expanded view, controls and optional performance stats occupy separate
+rows above the watch.
+
 The remote reads the peer's live display power and sends Home or Digital Crown through
 its private panel link. Both guests can also use the host's loopback network, which other
 Android applications share. This does not implement Apple pairing, WatchConnectivity,
