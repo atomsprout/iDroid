@@ -2288,7 +2288,8 @@ public final class SettingsActivity extends Activity {
         }
         Dialogs.builder(this)
                 .setTitle(getString(R.string.settings_device_switch, d.name))
-                .setMessage(getString(R.string.settings_device_switch_detail, Device.current(this).name))
+                .setMessage(Kernel.companionRunning(this) ? getString(R.string.companion_switch)
+                        : getString(R.string.settings_device_switch_detail, Device.current(this).name))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     final android.content.Context app = getApplicationContext();

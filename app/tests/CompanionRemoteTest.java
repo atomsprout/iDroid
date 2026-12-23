@@ -16,10 +16,10 @@ public final class CompanionRemoteTest {
     }
 
     private static void checkRequest(int power, int usage, boolean truncated) throws IOException {
-        byte[] header = ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN)
+        byte[] header = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(0x57504449).putInt(power).putInt(60).putInt(100).array();
         if (power == -1) header[0] = 0;
-        ByteArrayInputStream input = new ByteArrayInputStream(header, 0, truncated ? 19 : 20) {
+        ByteArrayInputStream input = new ByteArrayInputStream(header, 0, truncated ? 15 : 16) {
             @Override public synchronized int read(byte[] b, int off, int len) {
                 return super.read(b, off, Math.min(3, len));
             }

@@ -71,7 +71,7 @@ final class CompanionRemote {
         ByteBuffer packet = ByteBuffer.allocate(40).order(ByteOrder.LITTLE_ENDIAN);
         packet.putInt(PanelLink.NO_PICTURES).putInt(1);
         output.write(packet.array(), 0, 20);
-        new DataInputStream(input).readFully(packet.array(), 0, 20);
+        new DataInputStream(input).readFully(packet.array(), 0, 16);
         if (packet.getInt(0) != PanelLink.POWER) throw new IOException("Missing panel state");
         int power = packet.getInt(4);
         if (power != 0 && power != 1) throw new IOException("Invalid panel state");

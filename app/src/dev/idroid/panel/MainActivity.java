@@ -222,8 +222,7 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout all = new android.widget.FrameLayout(this);
         all.addView(panel);
         all.addView(watchCase = new WatchCase(this, panel, () -> link));
-        if (WatchActivity.companion) WatchActivity.addControls(this, all);
-        return all;
+        return WatchActivity.companion ? WatchActivity.withControls(this, all) : all;
     }
 
     /** macOS desktop overlay around the panel: floating IME keyboard + Mac modifier bar. */

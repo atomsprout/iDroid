@@ -251,7 +251,8 @@ final class GuestQuickActions {
             if (since == 0 || !isShown()) return;
             cancel();
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            restart();
+            if (Kernel.companionRunning(activity)) confirm(true);
+            else restart();
         };
 
         HoldPower() {
@@ -265,10 +266,14 @@ final class GuestQuickActions {
             setImageResource(R.drawable.nav_restart);
             setColorFilter(activity.getColor(R.color.quick_power_icon));
             // Keyboard and accessibility users confirm in a dialog instead of holding the screen.
-            setOnClickListener(v -> Dialogs.danger(Dialogs.builder(activity)
-                    .setMessage(R.string.nav_confirm_restart)
+            setOnClickListener(v -> confirm(Kernel.companionRunning(activity)));
+        }
+
+        private void confirm(boolean both) {
+            Dialogs.danger(Dialogs.builder(activity)
+                    .setMessage(both ? R.string.companion_restart : R.string.nav_confirm_restart)
                     .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok, (d, which) -> restart()).show()));
+                    .setPositiveButton(android.R.string.ok, (d, which) -> restart()).show());
         }
 
         private void cancel() {

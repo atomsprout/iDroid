@@ -1173,6 +1173,11 @@ final class Kernel {
         return panelAnswers(PanelLink.socketPath(c));
     }
 
+    static boolean companionRunning(Context c) {
+        return Device.current(c) == Device.PHONE && Device.WATCH.installed(c)
+                && panelAnswers(new File(Device.WATCH.home(c), "panel.sock"));
+    }
+
     private static boolean panelAnswers(File path) {
         if (!path.exists()) return false;
         // Natively the connect does not wait: on a full queue it says so (EAGAIN) at once.

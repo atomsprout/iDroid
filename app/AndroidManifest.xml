@@ -90,6 +90,10 @@
             android:exported="false"
             android:theme="@style/Theme.Idroid"
             android:screenOrientation="portrait" />
+        <provider
+            android:name=".WatchSettings"
+            android:authorities="dev.idroid.panel.watchsettings"
+            android:exported="false" />
         <!-- The logs' archives, to the app they are shared with (LogShare). -->
         <provider
             android:name=".LogProvider"

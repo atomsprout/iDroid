@@ -36,4 +36,6 @@
     <string name="companion_on">Display is on</string>
     <string name="companion_off">Display is off</string>
     <string name="companion_unavailable">Not connected. Open both systems first.</string>
+    <string name="companion_switch">Switching systems will turn off both iPhone and Apple Watch. Save your work on both devices first. A system without firmware will download it.</string>
+    <string name="companion_restart">Restart iPhone and turn off Apple Watch? Save your work on both devices first.</string>
 </resources>

@@ -29,6 +29,16 @@ public final class WatchActivity extends MainActivity {
         companion = true;
     }
 
+    @Override protected void attachBaseContext(Context base) {
+        WatchSettings.refresh(base);
+        super.attachBaseContext(base);
+    }
+
+    @Override protected void onResume() {
+        WatchSettings.refresh(this);
+        super.onResume();
+    }
+
     public static final class KeepAlive extends BackgroundService {
         public KeepAlive() {
             companion = true;
@@ -82,7 +92,12 @@ public final class WatchActivity extends MainActivity {
         return button;
     }
 
-    static void addControls(MainActivity a, FrameLayout parent) {
+    static LinearLayout withControls(MainActivity a, FrameLayout watch) {
+        // Measure the controls first, even in split screen or with large text.
+        // PanelView and WatchCase share exactly the same remaining rectangle.
+        LinearLayout parent = new LinearLayout(a);
+        parent.setOrientation(LinearLayout.VERTICAL);
+        parent.setBackgroundColor(Color.BLACK);
         LinearLayout bar = new LinearLayout(a);
         Button back = control(a, R.string.companion_return, R.drawable.ic_tray_back);
         back.setOnClickListener(v -> {
@@ -90,14 +105,25 @@ public final class WatchActivity extends MainActivity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             a.finish();
         });
-        bar.addView(back);
+        bar.addView(back, new LinearLayout.LayoutParams(-2, -2, 1));
         Button remote = control(a, R.string.companion_remote, R.drawable.nav_remote);
         remote.setOnClickListener(v -> CompanionRemote.show(a, Device.PHONE));
-        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(-2, -2);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(-2, -2, 1);
         right.setMarginStart(Math.round(8 * a.getResources().getDisplayMetrics().density));
         bar.addView(remote, right);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = Math.round(56 * a.getResources().getDisplayMetrics().density);
+        int gap = right.getMarginStart();
+        bar.setPadding(gap, gap, gap, gap);
+        bar.setOnApplyWindowInsetsListener((view, insets) -> {
+            int top = insets.getStableInsetTop();
+            if (android.os.Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null)
+                top = Math.max(top, insets.getDisplayCutout().getSafeInsetTop());
+            view.setPadding(gap, top + gap, gap, gap);
+            return insets;
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
         parent.addView(bar, lp);
+        parent.addView(watch, new LinearLayout.LayoutParams(-1, 0, 1));
+        return parent;
     }
 }

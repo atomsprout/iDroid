@@ -33,4 +33,6 @@
     <string name="companion_on">螢幕已亮起</string>
     <string name="companion_off">螢幕已關閉</string>
     <string name="companion_unavailable">尚未連線。請先打開兩個系統。</string>
+    <string name="companion_switch">切換系統將關閉 iPhone 和 Apple Watch。請先儲存兩部裝置上的工作。尚未安裝的系統將先下載韌體。</string>
+    <string name="companion_restart">重新啟動 iPhone 並關閉 Apple Watch？請先儲存兩部裝置上的工作。</string>
 </resources>
