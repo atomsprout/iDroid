@@ -114,7 +114,20 @@ public final class WatchActivity extends MainActivity {
         if (!focused || controls == null || isFinishing() || isInPictureInPictureMode()
                 || !getIntent().getBooleanExtra(AUTO_FLOAT, false)) return;
         getIntent().removeExtra(AUTO_FLOAT);
-        if (!minimize()) finish();
+        if (minimize()) return;
+        // An automatic start only happens with no companion running, so this guest was
+        // started for the floating window alone. Without it, end the guest instead of
+        // leaving a hidden second system running on every boot.
+        abandoned = true;  // before the stop, which may take the kernel's lock first
+        Context app = getApplicationContext();
+        new Thread(() -> Kernel.shutdown(app), "companion-stop").start();
+        finish();
+    }
+
+    private volatile boolean abandoned;
+
+    @Override boolean bootAbandoned() {
+        return abandoned;
     }
 
     private boolean minimize() {

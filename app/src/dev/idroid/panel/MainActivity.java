@@ -1077,11 +1077,16 @@ public class MainActivity extends Activity {
 
     private int watchReadyBoot = -1;
 
+    /** Whether this activity gave up its guest before the boot thread got to start it. */
+    boolean bootAbandoned() {
+        return false;
+    }
+
     private void floatWatchIfReady() {
         if (watchReadyBoot < 0 || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed()
                 || isInPictureInPictureMode() || !Kernel.takeWatchLaunch(watchReadyBoot)) return;
         if (!getSharedPreferences("panel", MODE_PRIVATE).getBoolean(WatchActivity.AUTO_FLOAT, false)
-                || !hasPip(this) || wantsScreenPin() || isScreenPinned()
+                || !pipAllowed(this) || wantsScreenPin() || isScreenPinned()
                 || !WatchActivity.available(this) || Kernel.companionRunning(this)) return;
         try {
             startActivity(new android.content.Intent(this, WatchActivity.class)
@@ -1094,6 +1099,25 @@ public class MainActivity extends Activity {
 
     static boolean hasPip(android.content.Context c) {
         return c.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    /**
+     * Whether a window of this app can enter picture-in-picture now: the device has it and the
+     * user has not turned it off for the app (Settings > Apps > Picture-in-picture).
+     */
+    static boolean pipAllowed(android.content.Context c) {
+        if (!hasPip(c)) return false;
+        android.app.AppOpsManager ops = c.getSystemService(android.app.AppOpsManager.class);
+        if (ops == null) return true;
+        int uid = android.os.Process.myUid();
+        String op = android.app.AppOpsManager.OPSTR_PICTURE_IN_PICTURE;
+        try {
+            int mode = Build.VERSION.SDK_INT >= 29 ? ops.unsafeCheckOpNoThrow(op, uid, c.getPackageName())
+                    : ops.checkOpNoThrow(op, uid, c.getPackageName());
+            return mode != android.app.AppOpsManager.MODE_IGNORED && mode != android.app.AppOpsManager.MODE_ERRORED;
+        } catch (RuntimeException e) {
+            return true;  // let enterPictureInPictureMode decide
+        }
     }
 
     private boolean wantsPip() {
@@ -1420,6 +1444,7 @@ public class MainActivity extends Activity {
             // The service follows the guest, not the Activity connection. Keep the
             // decision with boot so an old failure cannot stop a newer guest.
             synchronized (Kernel.class) {
+                if (bootAbandoned()) return;
                 if (Kernel.needsSetup(app)) {
                     runOnUiThread(() -> openSetup(startLink, generation));
                     return;

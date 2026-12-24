@@ -138,6 +138,10 @@ final class Kernel {
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)
                 video = VideoDecoderLink.reattach(home(c), current == Device.MAC);
+            // A recreated :watch process finds its guest still running: the clock relay
+            // starts again only in a process that boots or reattaches, so restore it here
+            // with the alarm choice that guest booted with.
+            if (WatchActivity.companion) resumeClockRelay(c, new File(home(c), CLOCK_BOOT));
             if (current.wifiBridge()) {
                 final int reattachBoot;
                 synchronized (bootLock) {
@@ -158,6 +162,8 @@ final class Kernel {
         File home = home(c);
         Device device = Device.current(c);
         java.util.List<String> extra = safe ? java.util.Collections.emptyList() : lines(new File(home, "ikernel.args"));
+        // Before the options below are taken out: any kernel option makes this a custom boot.
+        boolean customArgs = !extra.isEmpty();
         boolean carPlay = BootStats.takeCarPlay(extra);
         boolean wirelessIap = BootStats.takeCarPlayBluetooth(extra);
         if (device != Device.PHONE) extra = BootStats.withoutPhonePackageFlags(extra);
@@ -352,12 +358,15 @@ final class Kernel {
         }
         // Load only for the supported companion pair. The phone boots before
         // the user opens the watch, so check its installation at phone boot.
-        if (!safe && program.isEmpty() && extra.isEmpty()
+        File clockBoot = new File(home, CLOCK_BOOT);
+        if (!safe && program.isEmpty() && !customArgs
                 && ((device == Device.PHONE && Device.WATCH.installed(c))
                     || (device == Device.WATCH && WatchActivity.companion))
-                && "24B156".equals(Device.PHONE.build) && "24S118".equals(Device.WATCH.build)
+                && "24B156".equals(Device.PHONE.installedBuild(c))
+                && "24S118".equals(Device.WATCH.installedBuild(c))
                 && GuestFiles.stopwatch(c, device, root)) {
             boolean alarms = WatchSettings.flag(c, NativeAlarms.ENABLED, false);
+            writeClockBoot(clockBoot, alarms);
             if (WatchActivity.companion) NativeStopwatch.start(c, alarms);
             if (alarms) {
                 cmd.add("--guest-env");
@@ -367,6 +376,8 @@ final class Kernel {
             cmd.add(device == Device.PHONE ? "MobileTimer" : "NanoStopwatch,NanoTimer" + (alarms ? ",NanoAlarm" : ""));
             cmd.add("--guest-env");
             cmd.add("DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-stopwatch.dylib");
+        } else {
+            clockBoot.delete();
         }
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
@@ -387,7 +398,7 @@ final class Kernel {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(home, "ikernel.log"))
                     .start();
-            if (device == Device.PHONE && !safe && program.isEmpty() && extra.isEmpty()
+            if (device == Device.PHONE && !safe && program.isEmpty() && !customArgs
                     && panelPrefs.getBoolean(WatchActivity.AUTO_FLOAT, false) && Device.WATCH.installed(c))
                 floatWatchBoot = thisBoot;
             if (enableIap) carPlayBluetoothBoot = thisBoot;
@@ -468,6 +479,27 @@ final class Kernel {
 
     // Consumed on the phone UI thread. Dismissing the watch must not reopen
     // it on the next focus change, Home Screen notification or recreation.
+    /** In a device home: this boot loaded the native clock adapter ("alarms" when it syncs alarms too). */
+    private static final String CLOCK_BOOT = "native-clock.boot";
+
+    private static void writeClockBoot(File f, boolean alarms) {
+        try {
+            java.nio.file.Files.write(f.toPath(), (alarms ? "alarms\n" : "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "Cannot record the native clock boot", e);
+        }
+    }
+
+    private static void resumeClockRelay(Context c, File f) {
+        if (!f.isFile()) return;
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            NativeStopwatch.start(c, s.trim().equals("alarms"));
+        } catch (IOException e) {
+            Log.w(TAG, "Cannot read the native clock boot", e);
+        }
+    }
+
     static boolean takeWatchLaunch(int readyBoot) {
         if (readyBoot < 0 || readyBoot != floatWatchBoot || readyBoot != generation
                 || !started() || ended()) return false;
