@@ -47,6 +47,12 @@ public class BackgroundService extends Service {
     private static final int ASKED_MS = 6000;
 
     private static volatile BackgroundService running;
+    /**
+     * Whether the system it keeps is still wanted. A start the system has not delivered yet
+     * when stop() runs finds this false and ends at once instead of holding the process
+     * with a notification for a guest that is gone.
+     */
+    private static volatile boolean wanted;
 
     // The held link and its controls, on the main thread.
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -56,6 +62,7 @@ public class BackgroundService extends Service {
     private boolean playing;  // what the controls show
 
     static void start(Context c) {
+        wanted = true;
         try {
             c.startForegroundService(new Intent(c, WatchActivity.companion ? WatchActivity.KeepAlive.class : BackgroundService.class));
         } catch (RuntimeException e) {  // ForegroundServiceStartNotAllowedException, and the like
@@ -65,6 +72,7 @@ public class BackgroundService extends Service {
 
     /** The system has ended: the notification goes, and the process is no longer held. */
     static void stop() {
+        wanted = false;
         BackgroundService s = running;
         if (s != null) s.stopSelf();
     }
@@ -199,7 +207,8 @@ public class BackgroundService extends Service {
             return START_NOT_STICKY;
         }
         running = this;
-        show();
+        show();  // a foreground start must reach startForeground, even one that ends at once
+        if (!wanted) stopSelf();
         // Not restarted by the system: a new process has no system running until a boot.
         return START_NOT_STICKY;
     }

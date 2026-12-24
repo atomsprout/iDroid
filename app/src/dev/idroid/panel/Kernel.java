@@ -142,12 +142,14 @@ final class Kernel {
             // starts again only in a process that boots or reattaches, so restore it here
             // with the alarm choice that guest booted with.
             if (WatchActivity.companion) resumeClockRelay(c, new File(home(c), CLOCK_BOOT));
-            if (current.wifiBridge()) {
+            // No Process handle here, so only this watcher sees the guest end: it stops
+            // the Wi-Fi bridge's link and a restored clock relay with it.
+            if (current.wifiBridge() || WatchActivity.companion) {
                 final int reattachBoot;
                 synchronized (bootLock) {
                     reattachBoot = ++generation;
                 }
-                WifiLink.start(c);
+                if (current.wifiBridge()) WifiLink.start(c);
                 watchReattached(c.getApplicationContext(), new File(home(c), "ikernel.reboot"), reattachBoot);
             }
             return State.RUNNING;
@@ -944,6 +946,7 @@ final class Kernel {
         }
         if (end == End.UNKNOWN) {
             if (child != null) closeVideo();  // leave unexpected exits to the boot watcher
+            else NativeStopwatch.stop();  // a reattached guest has no boot watcher
             BackgroundService.dropAudio();
             WifiLink.stop();
             return child != null ? status : -1;

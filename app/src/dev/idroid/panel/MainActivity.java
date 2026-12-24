@@ -1456,6 +1456,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> showBootFailure(startLink, generation, state, gpu));
                     return;
                 }
+                if (bootAbandoned()) return;  // its stop is waiting for this lock
                 BackgroundService.start(app);
             }
             // Boot has selected (or restored) the effective Mac geometry.
