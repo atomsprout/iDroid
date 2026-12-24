@@ -102,16 +102,18 @@ static bool g_test_mac = false;
 static bool g_test_tv = false;
 static bool g_test_homeview = false;
 
+static identity::Identity g_test_identity;
+static bool g_test_model_overridden = false;
+
 namespace identity {
 unsigned display_scale() { return 2; }
 bool mac() { return g_test_mac; }
 bool homeview() { return g_test_homeview; }
 bool tv() { return g_test_tv || homeview(); }
 bool phone() { return !g_test_mac && !tv(); }
-const Identity& get() {
-  static Identity i;
-  return i;
-}
+bool ios() { return !g_test_mac && !tv(); }
+bool model_overridden() { return g_test_model_overridden; }
+const Identity& get() { return g_test_identity; }
 }  // namespace identity
 
 namespace proc {
@@ -622,6 +624,8 @@ static uint32_t* open_hid_queue(uint64_t node, uint64_t& conn) {
   return reinterpret_cast<uint32_t*>(addr);
 }
 
+static uint64_t ask_port(uint32_t id, mig::Kobj kind, uint64_t kobj_data, const std::string& data);
+
 static void test_trackpad_scroll(const uint32_t* pointer) {
   using Input = hostlink::Input;
   uint64_t now = 3'000'000'000;
@@ -774,17 +778,91 @@ static void test_trackpad_scroll(const uint32_t* pointer) {
   contact(0, 3, .55f);
   expect("a cancelled long-press drag releases the primary button", masks({1, 1, 0}), 1);
 
+  // The host's pointer (kPointer) moves the first connected mouse (pointer_service): here the
+  // composite keyboard's, at boot in slot 1, not the trackpad's queue above. A report sent
+  // before its reader opens waits for it, as a pen that has just joined as a mouse clicks at
+  // once; it names the slot's current attachment.
+  std::string match;
+  putCStr(match, "<dict><key>Product</key><string>Composite Keyboard</string></dict>");
+  const uint64_t node = ask_port(2873, mig::Kobj::kIoMain, 0, match);
+  const uint32_t generation = static_cast<uint32_t>(ipc::g_last_io_object >> 32);
+  hostlink::deliver_input({.kind = Input::kPointer, .source = 3, .a = 2, .b = 1, .x = .25f, .y = .75f});
+  hostlink::deliver_input({.kind = Input::kPointer, .source = 3, .a = 0, .b = 1, .x = .25f, .y = .75f});
+  uint64_t mouse_conn = 0;
+  const uint32_t* mouse = node == ~0ull ? nullptr : open_hid_queue(node, mouse_conn);
+  if (!mouse || hid_request(2818, mig::Kobj::kIoConnect, mouse_conn).ret) {
+    expect("open and arm the connected mouse's queue", 0, 1);
+    return;
+  }
+  uint32_t mouse_offset = 0;
+  auto mouse_masks = [&](std::initializer_list<uint32_t> expected) {
+    const uint32_t end = mouse[2];
+    uint32_t at = mouse_offset;
+    mouse_offset = end;
+    for (auto mask : expected) {
+      if (at + 4 + 28 + 48 > end) return false;
+      const uint32_t* entry = mouse + 3 + at / 4;
+      if (entry[9] != 17 || entry[1 + (28 + 40) / 4] != mask || entry[4] != generation) return false;
+      at += 4 + entry[0];
+    }
+    return at == end;
+  };
+  expect("a click before the mouse's reader opens arrives when it opens", mouse_masks({2, 0}), 1);
+
   // Android reports back and forward alongside the three ordinary buttons.
   // A mouse disconnect must not release another connection's primary drag.
   hostlink::deliver_input({.kind = Input::kPointer, .source = 3, .a = 1});
-  offset = pointer[2];
+  mouse_offset = mouse[2];
   hostlink::deliver_input({.kind = Input::kPointer, .source = 4, .a = 8 | 16 | 32});
-  const uint32_t* side = pointer + 3 + offset / 4;
+  const uint32_t* side = mouse + 3 + mouse_offset / 4;
   expect("both side buttons have HID children", side[1 + 24 / 4], 3);  // header event_count
   hostlink::deliver_input({.kind = Input::kPointer, .source = 4, .a = 16});
   hostlink::deliver_input({.kind = Input::kDisconnected, .source = 4});
   hostlink::deliver_input({.kind = Input::kDisconnected, .source = 3});
-  expect("side buttons preserve a drag, ignore unknown bits and release on unplug", masks({25, 17, 1, 0}), 1);
+  expect("side buttons preserve a drag, ignore unknown bits and release on unplug", mouse_masks({25, 17, 1, 0}), 1);
+
+  // A stalled reader: the mouse's own reports (a boot mouse's, no connection's) and the host
+  // pointer's (kPointer) wait in the same slot. Past the burst the mouse's release must not
+  // merge into the pointer's report, nor the pointer's into the mouse's (submit_report).
+  auto* queue = const_cast<uint32_t*>(mouse);
+  constexpr uint32_t capacity = 0x10000 - 12 - 28;  // kHidQueueSize
+  uint32_t relative_mask = ~0u;
+  bool pen_hover = false;  // the pointer's report, at its own position
+  auto consume = [&] {  // as the reader does: every entry up to the tail, wrapping as told
+    const auto* entries = reinterpret_cast<const uint8_t*>(queue + 3);
+    uint32_t at = __atomic_load_n(&queue[1], __ATOMIC_ACQUIRE), end = __atomic_load_n(&queue[2], __ATOMIC_ACQUIRE);
+    bool any = at != end;
+    while (at != end) {
+      uint32_t size;
+      memcpy(&size, entries + at, 4);
+      if (at + 4 + size > capacity) at = 0, memcpy(&size, entries, 4);
+      const uint32_t* entry = reinterpret_cast<const uint32_t*>(entries + at);
+      if (entry[9] == 17 && !(entry[5] & 1)) relative_mask = entry[1 + (28 + 40) / 4];
+      double x;
+      memcpy(&x, entries + at + 48, sizeof x);
+      if (entry[9] == 17 && (entry[5] & 1) && x == .5) pen_hover = entry[1 + (28 + 40) / 4] == 0;
+      at += 4 + size;
+    }
+    __atomic_store_n(&queue[1], end, __ATOMIC_RELEASE);
+    return any;
+  };
+  consume();
+  relative_mask = ~0u;  // what came before is read: only what follows counts
+  pen_hover = false;
+  hostlink::deliver_input({.kind = Input::kMouse, .slot = 1, .source = -1, .a = 1});
+  for (int i = 0; i < 1500; ++i)
+    hostlink::deliver_input({.kind = Input::kMouse, .slot = 1, .source = -1, .a = 1, .motion = {1.f}});
+  hostlink::deliver_input({.kind = Input::kPointer, .source = 3, .a = 0, .b = 1, .x = .5f, .y = .5f});
+  hostlink::deliver_input({.kind = Input::kMouse, .slot = 1, .source = -1, .a = 0});
+  for (int idle = 0, round = 0; idle < 3 && round < 200; ++round) {
+    idle = consume() ? 0 : idle + 1;
+    // Another connection's pointer, elsewhere: a report drains what waited before its own.
+    hostlink::deliver_input({.kind = Input::kPointer, .source = 5, .a = 0, .b = 1, .x = .25f, .y = .25f});
+  }
+  expect("a stalled mouse's release is its own, not merged into the pointer's report", relative_mask, 0);
+  expect("the pointer's report behind it arrives as its own", pen_hover, 1);
+  hostlink::deliver_input({.kind = Input::kDisconnected, .source = 3});
+  hostlink::deliver_input({.kind = Input::kDisconnected, .source = 5});
 }
 
 static void test_touch_startup() {
@@ -1415,6 +1493,16 @@ static void test_package_service(const char* root) {
       bool turned = r.ret == 0;
       for (size_t i = 0; i < big && turned; ++i) turned = out[i] == in[big - 1 - i];
       expect("a large structure in and out", turned ? 0 : -1, 0);
+      const size_t pg = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+      const size_t out_span = (big + pg - 1) & ~(pg - 1);
+      expect("protect package out buffer PROT_READ", mprotect(out, out_span, PROT_READ), 0);
+      expect("package service read-only OOL output returns kIOReturnBadArgument",
+             call_method(conn, 1, {}, nullptr, 0, 0, 0, reinterpret_cast<uint64_t>(out), big, false,
+                         reinterpret_cast<uint64_t>(in), big)
+                 .ret,
+             static_cast<int32_t>(0xe00002c2));
+      expect("restore package out buffer PROT_READ|PROT_WRITE",
+             mprotect(out, out_span, PROT_READ | PROT_WRITE), 0);
     } else {
       expect("guest memory for a large structure", -1, 0);
     }
@@ -2404,6 +2492,7 @@ int main() {
     pid_t child = fork();
     if (child == 0) {
       iokit::g_dynamic_island = true;
+      expect("requested island", iokit::has_dynamic_island(), 1);
       iokit::g_panel_width = 786;
       iokit::g_panel_height = 1704;
       std::string match;
@@ -2428,6 +2517,27 @@ int main() {
     }
     int status = 0;
     expect("island product", child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
+  }
+
+  // SpringBoard can query the firmware shape before any IOKit request.
+  {
+    snprintf(file, sizeof file, "%s/registry.bin", dir);
+    auto write_registry = [&](const std::string& bytes) {
+      FILE* f = fopen(file, "wb");
+      if (!f) return false;
+      bool ok = fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+      return fclose(f) == 0 && ok;
+    };
+    for (auto& [key, value] : product.dict)
+      if (key == "props") value.dict.emplace_back("island-notch-location", Val::data(std::string("\1\0\0\0", 4)));
+    std::string native("\xd3\x00\x00\x00", 4);
+    encode(product, true, native);
+    if (!write_registry(native)) return 2;
+    pid_t child = fork();
+    if (child == 0) _exit(iokit::has_dynamic_island() ? 0 : 1);
+    int status = 0;
+    expect("native island without override", child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
+    if (!write_registry(registry)) return 2;
   }
 
   // Run before the parent's first IOKit call so these threads race on load().
@@ -2506,6 +2616,7 @@ int main() {
     put32(island, 16);
     expect("no island without --dynamic-island",
            ask(2812, static_cast<uint32_t>(node), island), kIOReturnNoResources);
+    expect("notched firmware without override", iokit::has_dynamic_island(), 0);
   }
   std::string text;
   putCStr(text, "Text");
@@ -3175,6 +3286,23 @@ int main() {
   hostlink::deliver_input({.kind = hostlink::Input::kMouseDevice, .slot = 1, .device = &replacement, .source = 3});
   expect("old mouse cannot read replacement identity",
          askRec(bootMouse, "IOService", "PhysicalDeviceUniqueID", &recOol), kIOReturnNotFound);
+  {
+    // The host's pointer names the slot's current attachment, not the one it replaced.
+    std::string product;
+    putCStr(product, "<dict><key>Product</key><string>New mouse</string></dict>");
+    const bool found = ask_port(2873, mig::Kobj::kIoMain, 0, product) != ~0ull;
+    const uint64_t node = ipc::g_last_io_object;  // with its attachment's generation
+    const uint32_t generation = static_cast<uint32_t>(node >> 32);
+    uint64_t conn = 0;
+    const uint32_t* q = found ? open_hid_queue(node, conn) : nullptr;
+    expect("open the replacement mouse's queue", q && !hid_request(2818, mig::Kobj::kIoConnect, conn).ret, 1);
+    if (q) {
+      const uint32_t at = q[2];
+      hostlink::deliver_input({.kind = hostlink::Input::kPointer, .source = 3, .a = 0, .b = 1, .x = .5f, .y = .5f});
+      const uint32_t* entry = q + 3 + at / 4;
+      expect("the pointer names the replacement attachment", q[2] != at && generation != 0 && entry[4] == generation, 1);
+    }
+  }
   test_match_during_replacement();
   expect("recursive downward IOPlatformSerialNumber",
          askRec(0, "IOService", "IOPlatformSerialNumber", &recOol), 0);
@@ -3297,6 +3425,47 @@ int main() {
                propXml(pedNode, "IOPlatformSerialNumber"), wantSerialXml);
     }
     device_id::reset_for_test();
+  }
+
+  // --device-model override updates platform, device-tree root, and product model identifier properties.
+  {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+      int cfails = 0;
+      g_test_mac = false;
+      g_test_model_overridden = true;
+      snprintf(g_test_identity.machine, sizeof g_test_identity.machine, "iPhone16,2");
+      iokit::set_serial("");
+
+      std::string match;
+      putCStr(match, "<dict><key>IONameMatch</key><string>product</string></dict>");
+      const uint64_t prodNode = ask_port(2873, mig::Kobj::kIoMain, 0, match);
+      const std::string wantModel("iPhone16,2\0", 11);
+      const std::string wantCompat("D27AP\0iPhone16,2\0AppleARM\0", 26);
+      auto check_b = [&](const char* label, uint32_t node, const char* key, const std::string& want) {
+        if (propBytes(node, key) != want) {
+          printf("FAIL device-model %s (%s)\n", label, key);
+          ++cfails;
+        }
+      };
+      if (prodNode == ~0ull) {
+        printf("FAIL device-model find product\n");
+        ++cfails;
+      } else {
+        check_b("product", static_cast<uint32_t>(prodNode), "sub-product-type", wantModel);
+        check_b("product", static_cast<uint32_t>(prodNode), "fdr-product-type", wantModel);
+      }
+      for (auto [label, node] : {std::pair<const char*, uint32_t>{"ped", pedNode}, {"arm", armNode}}) {
+        check_b(label, node, "model", wantModel);
+        check_b(label, node, "compatible", wantCompat);
+      }
+      fflush(stdout);
+      _exit(cfails ? 1 : 0);
+    }
+    int status = 0;
+    expect("device-model override updates registry",
+           child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
   }
 
   // IOSurfaceRoot selector 0 surface_props() parsing of IOSurfacePlaneExtendedPixelsOn*.
@@ -3568,6 +3737,13 @@ auto test_compass_motion = []() {
     expect(label, ask(2812, static_cast<uint32_t>(node), req, &reply), 0);
     const uint32_t qsz = (reply.size() >= 8 && u32At(reply, 0) >= 4) ? u32At(reply, 4) : 0;
     expect((std::string("compass QueueSize ") + label).c_str(), qsz, 65496);
+    // Nobody asked for a rate yet: off, whatever the registry says.
+    std::string rate_req, rate_reply;
+    putCStr(rate_req, "ReportInterval");
+    put32(rate_req, 16);
+    expect(label, ask(2812, static_cast<uint32_t>(node), rate_req, &rate_reply), 0);
+    const uint32_t us = (rate_reply.size() >= 8 && u32At(rate_reply, 0) >= 4) ? u32At(rate_reply, 4) : 1;
+    expect((std::string("compass ReportInterval before a client's ") + label).c_str(), us, 0);
   }
 
   // Independent ReportInterval slots with 0-stop and min_nonzero aggregation.
@@ -3919,6 +4095,104 @@ auto test_compass_motion = []() {
     kgsl.reply = "150 100\n";
     expect("gpu util clamps to 100",
            iokit::sample_gpu_utilization(st, t_recover + 500 * kMs, true, fake_read, &kgsl), 100);
+  }
+
+  // Fault-safe guest memory checks for registry bin_buf (2888/2889) and service_properties (2828).
+  {
+    const size_t pg = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    uint8_t* buf = static_cast<uint8_t*>(alloc_guest_ool(2 * pg));
+    expect("guest fault test pages mapped", buf != nullptr, 1);
+    if (buf) {
+      uint8_t* noacc = buf;
+      uint8_t* ro = buf + pg;
+      expect("mprotect noacc PROT_NONE", mprotect(noacc, pg, PROT_NONE), 0);
+      expect("mprotect ro PROT_READ", mprotect(ro, pg, PROT_READ), 0);
+      const uint64_t kNoAcc = reinterpret_cast<uint64_t>(noacc);
+      const uint64_t kRo = reinterpret_cast<uint64_t>(ro);
+
+      std::string match_disk;
+      putCStr(match_disk, "<dict><key>BSD Name</key><string>disk0s1</string></dict>");
+      const uint64_t disk_node = ask_port(2873, mig::Kobj::kIoObject, 0, match_disk);
+      expect("fault test found disk0s1", disk_node != ~0ull, 1);
+      if (disk_node != ~0ull) {
+        auto make_2889 = [&](uint64_t dst, uint64_t cap) {
+          std::string req;
+          putCStr(req, "IOService");
+          putCStr(req, "BSD Name");
+          put32(req, 0);
+          put64(req, dst);
+          put64(req, cap);
+          return req;
+        };
+        auto make_2888 = [&](uint64_t dst, uint64_t cap) {
+          std::string req;
+          put64(req, dst);
+          put64(req, cap);
+          return req;
+        };
+        constexpr int32_t kBadArg = static_cast<int32_t>(0xe00002c2);
+        expect("2889 PROT_NONE returns kIOReturnBadArgument",
+               ask(2889, static_cast<uint32_t>(disk_node), make_2889(kNoAcc, pg)), kBadArg);
+        expect("2889 PROT_READ returns kIOReturnBadArgument",
+               ask(2889, static_cast<uint32_t>(disk_node), make_2889(kRo, pg)), kBadArg);
+        expect("2888 PROT_NONE returns kIOReturnBadArgument",
+               ask(2888, static_cast<uint32_t>(disk_node), make_2888(kNoAcc, pg)), kBadArg);
+        expect("2888 PROT_READ returns kIOReturnBadArgument",
+               ask(2888, static_cast<uint32_t>(disk_node), make_2888(kRo, pg)), kBadArg);
+
+        expect("restore noacc to PROT_READ|PROT_WRITE for control", mprotect(noacc, pg, PROT_READ | PROT_WRITE), 0);
+        std::string rep2889, rep2888;
+        memset(noacc, 0xaa, pg);
+        expect("2889 writable succeeds",
+               ask(2889, static_cast<uint32_t>(disk_node), make_2889(kNoAcc, pg), &rep2889), 0);
+        {
+          uint64_t written = 0;
+          if (rep2889.size() >= 8) memcpy(&written, rep2889.data(), 8);
+          expect("2889 wrote non-empty bytes", written > 0 && written <= pg ? 1 : 0, 1);
+          expect("2889 destination no longer sentinel",
+                 written > 0 && noacc[0] != 0xaa ? 1 : 0, 1);
+        }
+        memset(noacc, 0x55, pg);
+        expect("2888 writable succeeds",
+               ask(2888, static_cast<uint32_t>(disk_node), make_2888(kNoAcc, pg), &rep2888), 0);
+        {
+          uint64_t written = 0;
+          if (rep2888.size() >= 8) memcpy(&written, rep2888.data(), 8);
+          expect("2888 wrote non-empty bytes", written > 0 && written <= pg ? 1 : 0, 1);
+          expect("2888 destination no longer sentinel",
+                 written > 0 && noacc[0] != 0x55 ? 1 : 0, 1);
+        }
+        expect("re-protect noacc PROT_NONE", mprotect(noacc, pg, PROT_NONE), 0);
+      }
+
+      std::string match_hid;
+      putCStr(match_hid, "<dict><key>IONameMatch</key><string>compassmotion</string></dict>");
+      const uint64_t hid_obj = ask_port(2873, mig::Kobj::kIoMain, 0, match_hid);
+      expect("fault test found compassmotion", hid_obj != ~0ull, 1);
+      if (hid_obj != ~0ull) {
+        auto send_2828 = [&](uint32_t rq_size, uint64_t addr, uint32_t sz) {
+          uint8_t body[20] = {};
+          const uint32_t count = 1;
+          memcpy(body, &count, 4);
+          memcpy(body + 4, &addr, 8);
+          body[4 + 11] = 1;  // MACH_MSG_OOL_DESCRIPTOR
+          memcpy(body + 4 + 12, &sz, 4);
+          mig::Request rq{};
+          rq.id = 2828;
+          rq.kobj_data = hid_obj;
+          rq.bits = 0x80000000u;
+          rq.size = rq_size;
+          rq.body = body;
+          mig::ReplySpec out;
+          return iokit::serve(mig::Kobj::kIoObject, rq, out) ? out.ret : 0x7fffffff;
+        };
+        expect("2828 truncated complex message handled safely", send_2828(24, kNoAcc, 32), 0);
+        expect("2828 PROT_NONE OOL descriptor handled safely", send_2828(24 + 4 + 16, kNoAcc, 32), 0);
+        expect("2828 oversized OOL descriptor handled safely", send_2828(24 + 4 + 16, kRo, 0x100000), 0);
+      }
+
+      munmap(buf, 2 * pg);
+    }
   }
 
   std::string rm = std::string("rm -rf ") + root;
